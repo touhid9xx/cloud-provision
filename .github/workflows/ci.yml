@@ -88,6 +88,25 @@ jobs:
         working-directory: frontend
         run: pnpm build
 
+  terraform:
+    name: Terraform
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: Set up Terraform 1.17.3
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.3"
+      - name: Format check (all modules + environments)
+        run: terraform fmt -check -recursive infrastructure/terraform
+      - name: Validate the s3 module
+        env:
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/tf-plugin-cache
+        run: |
+          terraform -chdir=infrastructure/terraform/modules/s3 init -backend=false -input=false
+          terraform -chdir=infrastructure/terraform/modules/s3 validate
+
   actionlint:
     name: Actionlint
     runs-on: ubuntu-latest

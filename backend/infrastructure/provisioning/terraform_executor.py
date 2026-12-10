@@ -1,19 +1,21 @@
-"""Terraform executor: renders a module per request and runs the binary.
+"""Terraform executor: renders a root module per request and runs the binary.
 
-B8 scope is deliberately narrow: the ``s3`` module (one ``aws_s3_bucket``)
-against the Floci emulator. Every other approved type fails with a clear
-``TerraformExecutionError`` naming stage B11, where the module library lands.
-Each run gets a fresh temporary workdir (stateless init/plan/apply); remote
-state is a B11 concern. The executor never sees the database - the use case
-owns status transitions and auditing around these calls.
+B11 made the executor library-backed: the per-request root module generated
+in a scratch workdir sources one module copied from
+``infrastructure/terraform/modules/<resource_type>`` and passes ``name`` /
+``config`` through variables (values in ``terraform.tfvars.json``). The
+provider block (region, Floci endpoints, dummy creds) is rendered here;
+modules never declare their own provider. Each run is stateless (fresh
+workdir + plugin cache shared via ``TF_PLUGIN_CACHE_DIR``); if the module
+directory is missing the run fails naming stage B11 instead of guessing.
 """
 
 from __future__ import annotations
 
 import asyncio
 import functools
+import json
 import os
-import re
 import shutil
 import subprocess  # nosec B404
 import tempfile
@@ -22,20 +24,16 @@ from pathlib import Path
 from backend.domain.exceptions import TerraformExecutionError
 from backend.domain.provisioning import ProvisioningRequest
 
-_BUCKET_PATTERN = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}$")
 _OUTPUT_TAIL = 3000
 
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_MODULES_ROOT = _REPO_ROOT / "infrastructure" / "terraform" / "modules"
 
-def render_s3_module(request: ProvisioningRequest, *, floci_endpoint: str) -> str:
-    """The main.tf for an s3 request: one bucket, Floci endpoints, dummy creds."""
-    bucket_value = request.config.get("bucket")
-    bucket = (
-        bucket_value
-        if isinstance(bucket_value, str) and _BUCKET_PATTERN.fullmatch(bucket_value)
-        else request.name
-    )
+
+def render_root_module(request: ProvisioningRequest, *, floci_endpoint: str) -> str:
+    """The generated root module: provider + variables + one library module call."""
     endpoint = floci_endpoint.rstrip("/")
-    return f"""terraform {{
+    return f'''terraform {{
   required_version = ">= 1.9"
   required_providers {{
     aws = {{
@@ -43,6 +41,15 @@ def render_s3_module(request: ProvisioningRequest, *, floci_endpoint: str) -> st
       version = ">= 5.0, < 6.0"
     }}
   }}
+}}
+
+variable "name" {{
+  type = string
+}}
+
+variable "config" {{
+  type    = any
+  default = {{}}
 }}
 
 provider "aws" {{
@@ -55,22 +62,22 @@ provider "aws" {{
   endpoints {{
     s3  = "{endpoint}"
     sts = "{endpoint}"
+    ec2 = "{endpoint}"
+    iam = "{endpoint}"
+    kms = "{endpoint}"
   }}
 }}
 
-resource "aws_s3_bucket" "this" {{
-  bucket = "{bucket}"
-  tags = {{
-    Name       = "{request.name}"
-    ManagedBy  = "cloud-provision"
-    RequestId  = "{request.id}"
-  }}
+module "this" {{
+  source = "./module"
+  name   = var.name
+  config = var.config
 }}
-"""
+'''
 
 
 class TerraformExecutor:
-    """``TerraformExecutorPort`` over the local terraform binary."""
+    """``TerraformExecutorPort`` over the local terraform binary + module library."""
 
     def __init__(
         self,
@@ -79,11 +86,13 @@ class TerraformExecutor:
         floci_endpoint: str = "http://127.0.0.1:4566",
         timeout_seconds: int = 1800,
         workdir_root: str | None = None,
+        modules_root: str | Path | None = None,
     ) -> None:
         self._binary = binary
         self._floci_endpoint = floci_endpoint
         self._timeout_seconds = timeout_seconds
         self._workdir_root = workdir_root
+        self._modules_root = Path(modules_root) if modules_root else DEFAULT_MODULES_ROOT
 
     async def plan(self, request: ProvisioningRequest) -> str:
         """Init + plan in a scratch workdir; returns the combined output tail."""
@@ -99,16 +108,26 @@ class TerraformExecutor:
             raise TerraformExecutionError(f"terraform binary {self._binary!r} not found on PATH")
         return resolved
 
-    async def _run_workflow(self, request: ProvisioningRequest, *, apply: bool) -> str:
-        if request.resource_type != "s3":
+    def _module_dir(self, request: ProvisioningRequest) -> Path:
+        module_dir = self._modules_root / request.resource_type
+        if not (module_dir / "main.tf").exists():
             raise TerraformExecutionError(
                 f"No Terraform module for {request.resource_type!r} yet (stage B11)"
             )
+        return module_dir
+
+    async def _run_workflow(self, request: ProvisioningRequest, *, apply: bool) -> str:
+        module_dir = self._module_dir(request)
         binary = self._resolve_binary()
         workdir = Path(tempfile.mkdtemp(prefix=f"cp-{request.name}-", dir=self._workdir_root))
         try:
+            shutil.copytree(module_dir, workdir / "module")
             (workdir / "main.tf").write_text(
-                render_s3_module(request, floci_endpoint=self._floci_endpoint),
+                render_root_module(request, floci_endpoint=self._floci_endpoint),
+                encoding="utf-8",
+            )
+            (workdir / "terraform.tfvars.json").write_text(
+                json.dumps({"name": request.name, "config": dict(request.config)}),
                 encoding="utf-8",
             )
             outputs: list[str] = []
@@ -198,9 +217,7 @@ class TerraformExecutor:
                 f"terraform {args[0]} timed out after {self._timeout_seconds}s"
             ) from None
         except FileNotFoundError:
-            raise TerraformExecutionError(
-                f"terraform binary {binary!r} not found on PATH"
-            ) from None
+            raise TerraformExecutionError(f"terraform binary {binary!r} not found on PATH") from None
         output = completed.stdout.decode("utf-8", errors="replace")
         if completed.returncode not in allow_exit_codes:
             raise TerraformExecutionError(
