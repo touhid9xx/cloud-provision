@@ -83,7 +83,7 @@ def decode_token(token: str, *, secret: str, algorithm: str = "HS256") -> dict[s
     :raises TokenExpiredError: the expiry claim has passed.
     """
     try:
-        return cast(dict[str, Any], jwt.decode(token, secret, algorithms=[algorithm]))
+        return jwt.decode(token, secret, algorithms=[algorithm])
     except jwt.ExpiredSignatureError as exc:
         raise TokenExpiredError("Token has expired.") from exc
     except jwt.PyJWTError as exc:

@@ -19,8 +19,10 @@ from backend.interfaces.api.v1.routes_findings import router as findings_router
 from backend.interfaces.api.v1.routes_health import router as health_router
 from backend.interfaces.api.v1.routes_provisioning import router as provisioning_router
 from backend.interfaces.errors import register_exception_handlers
+from backend.interfaces.middleware.body_limit import BodyLimitMiddleware
 from backend.interfaces.middleware.errors import UnhandledExceptionMiddleware
 from backend.interfaces.middleware.request_id import RequestIdMiddleware
+from backend.interfaces.middleware.security_headers import SecurityHeadersMiddleware
 from backend.interfaces.rate_limit import limiter
 
 
@@ -46,6 +48,10 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
     if container is not None:
         app.state.container = container
 
+    # Registration order is inside-out: BodyLimit sits inside RequestId (so
+    # its 413 envelope carries the request id), SecurityHeaders outermost
+    # (so even synthesized error responses carry the hardening headers).
+    app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(UnhandledExceptionMiddleware)
     app.add_middleware(RequestIdMiddleware)
     if settings.cors_origins:
@@ -57,6 +63,7 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
             allow_headers=["*"],
             expose_headers=["x-request-id"],
         )
+    app.add_middleware(SecurityHeadersMiddleware)
     register_exception_handlers(app)
 
     # Health routes answer at the root (probes, operators) and under the API

@@ -54,7 +54,7 @@ logger = structlog.stdlib.get_logger()
 # Domain exception class -> (HTTP status, API error code). HTTP knowledge stays
 # here; the domain exceptions themselves carry none.
 _DOMAIN_ERRORS: dict[type[DomainError], tuple[int, str]] = {
-    ValidationError: (status.HTTP_422_UNPROCESSABLE_ENTITY, "validation_error"),
+    ValidationError: (status.HTTP_422_UNPROCESSABLE_CONTENT, "validation_error"),
     PolicyViolationError: (status.HTTP_400_BAD_REQUEST, "policy_violation"),
     ResourceNotFoundError: (status.HTTP_404_NOT_FOUND, "resource_not_found"),
     EmailTakenError: (status.HTTP_409_CONFLICT, "email_taken"),
@@ -72,10 +72,10 @@ _DOMAIN_ERRORS: dict[type[DomainError], tuple[int, str]] = {
     ComplianceError: (status.HTTP_500_INTERNAL_SERVER_ERROR, "compliance_error"),
     EventStreamError: (status.HTTP_500_INTERNAL_SERVER_ERROR, "event_stream_error"),
     ProvisioningError: (status.HTTP_400_BAD_REQUEST, "provisioning_error"),
-    CostCapExceededError: (status.HTTP_422_UNPROCESSABLE_ENTITY, "cost_cap_exceeded"),
+    CostCapExceededError: (status.HTTP_422_UNPROCESSABLE_CONTENT, "cost_cap_exceeded"),
     TerraformExecutionError: (status.HTTP_500_INTERNAL_SERVER_ERROR, "terraform_execution_error"),
     UnsupportedResourceTypeError: (
-        status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
         "unsupported_resource_type",
     ),
 }
@@ -91,7 +91,7 @@ _STATUS_CODES: dict[int, str] = {
     status.HTTP_404_NOT_FOUND: "not_found",
     status.HTTP_405_METHOD_NOT_ALLOWED: "method_not_allowed",
     status.HTTP_409_CONFLICT: "conflict",
-    status.HTTP_422_UNPROCESSABLE_ENTITY: "unprocessable_entity",
+    status.HTTP_422_UNPROCESSABLE_CONTENT: "unprocessable_entity",
     status.HTTP_429_TOO_MANY_REQUESTS: "rate_limited",
 }
 
@@ -172,7 +172,7 @@ def validation_error_handler(request: Request, exc: RequestValidationError) -> J
         for error in exc.errors()
     ]
     return _envelope(
-        status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
         request,
         code="invalid_request",
         message="Request validation failed.",
