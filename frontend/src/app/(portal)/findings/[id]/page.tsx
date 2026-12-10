@@ -3,14 +3,22 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { Archive, ArrowLeft, ArrowUpRight, Check, Loader2 } from "lucide-react";
 
 import { RiskScoreBar } from "@/components/enrichment/risk-score";
 import { SeverityBadge } from "@/components/events/severity-badge";
 import { FindingStatusBadge } from "@/components/findings/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getEnrichment, getFinding, type Enrichment, type Finding } from "@/lib/api";
+import {
+  getEnrichment,
+  getFinding,
+  triageFinding,
+  type Enrichment,
+  type Finding,
+  type FindingStatus,
+} from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { describeApiError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 
@@ -27,10 +35,27 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 export default function FindingDetailPage() {
   const params = useParams<{ id: string }>();
+  const { user } = useAuth();
   const [finding, setFinding] = useState<Finding | null>(null);
   const [enrichment, setEnrichment] = useState<Enrichment | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<FindingStatus | null>(null);
+  const [triageError, setTriageError] = useState<string | null>(null);
+  const canTriage = user?.role === "admin" || user?.role === "operator";
+
+  async function triage(status: FindingStatus) {
+    if (!finding) return;
+    setPending(status);
+    setTriageError(null);
+    try {
+      setFinding(await triageFinding(finding.id, status));
+    } catch (caught) {
+      setTriageError(describeApiError(caught));
+    } finally {
+      setPending(null);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -108,6 +133,58 @@ export default function FindingDetailPage() {
                   <span className="font-mono text-xs break-all">{finding.enrichment_id}</span>
                 </Row>
               </dl>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Triage</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-3">
+              {triageError ? (
+                <p
+                  role="alert"
+                  className="border-destructive/40 bg-destructive/10 text-destructive rounded-md border px-3 py-2 text-sm"
+                >
+                  {triageError}
+                </p>
+              ) : null}
+              {finding.status === "closed" ? (
+                <p className="text-muted-foreground text-sm">
+                  This finding is closed and cannot be reopened.
+                </p>
+              ) : canTriage ? (
+                <div className="flex flex-wrap gap-2">
+                  {finding.status === "open" ? (
+                    <Button onClick={() => triage("acknowledged")} disabled={pending !== null}>
+                      {pending === "acknowledged" ? (
+                        <Loader2 className="animate-spin" />
+                      ) : (
+                        <Check />
+                      )}
+                      Acknowledge
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="destructive"
+                    onClick={() => triage("closed")}
+                    disabled={pending !== null}
+                  >
+                    {pending === "closed" ? <Loader2 className="animate-spin" /> : <Archive />}
+                    Close finding
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-muted-foreground text-sm">
+                  Your role can view findings; triage actions require an admin or operator.
+                  Every action is written to the audit log.
+                </p>
+              )}
+              {finding.status !== "closed" && canTriage ? (
+                <p className="text-muted-foreground text-xs">
+                  Every triage action is recorded in the audit log under your account.
+                </p>
+              ) : null}
             </CardContent>
           </Card>
 

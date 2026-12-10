@@ -311,3 +311,38 @@ export function getFinding(findingId: string): Promise<Finding> {
     headers: bearerHeaders(),
   });
 }
+
+export function triageFinding(
+  findingId: string,
+  status: FindingStatus,
+): Promise<Finding> {
+  return request<Finding>(`/findings/${findingId}/triage`, {
+    method: "POST",
+    headers: bearerHeaders(),
+    body: JSON.stringify({ status }),
+  });
+}
+
+export interface AuditEntry {
+  id: string;
+  actor_id: string;
+  action: string;
+  subject_type: string;
+  subject_id: string;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AuditListPage {
+  entries: AuditEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export function listAudit(limit = 50, offset = 0): Promise<AuditListPage> {
+  return request<AuditListPage>(`/audit?limit=${limit}&offset=${offset}`, {
+    method: "GET",
+    headers: bearerHeaders(),
+  });
+}

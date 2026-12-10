@@ -8,7 +8,7 @@ export default function robots(): MetadataRoute.Robots {
       userAgent: "*",
       allow: "/",
       // Everything behind sign-in is out of scope for crawlers.
-      disallow: ["/dashboard", "/events", "/users", "/account", "/api/"],
+      disallow: ["/dashboard", "/events", "/findings", "/users", "/account", "/audit", "/api/"],
     },
     sitemap: `${siteUrl}/sitemap.xml`,
     host: siteUrl,

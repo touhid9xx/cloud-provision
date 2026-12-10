@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   Loader2,
   LogOut,
+  ScrollText,
   ShieldAlert,
   User as UserIcon,
   Users,
@@ -91,13 +92,22 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
               Account
             </Link>
             {user.role === "admin" ? (
-              <Link
-                href="/users"
-                className="hover:bg-accent hover:text-accent-foreground flex items-center gap-2 rounded-md px-3 py-2"
-              >
-                <Users className="size-4" />
-                Accounts
-              </Link>
+              <>
+                <Link
+                  href="/users"
+                  className="hover:bg-accent hover:text-accent-foreground flex items-center gap-2 rounded-md px-3 py-2"
+                >
+                  <Users className="size-4" />
+                  Accounts
+                </Link>
+                <Link
+                  href="/audit"
+                  className="hover:bg-accent hover:text-accent-foreground flex items-center gap-2 rounded-md px-3 py-2"
+                >
+                  <ScrollText className="size-4" />
+                  Audit
+                </Link>
+              </>
             ) : null}
           </nav>
           <div className="ml-auto flex items-center gap-3">
