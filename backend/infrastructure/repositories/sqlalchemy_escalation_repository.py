@@ -32,21 +32,30 @@ class SqlAlchemyEscalationRepository:
         return _to_domain(model) if model is not None else None
 
     async def list_by_status(
-        self, *, status: EscalationStatus, limit: int, offset: int
+        self,
+        *,
+        status: EscalationStatus,
+        limit: int,
+        offset: int,
+        finding_id: UUID | None = None,
     ) -> list[Escalation]:
-        result = await self._session.execute(
+        statement = (
             select(EscalationModel)
             .where(EscalationModel.status == status)
             .order_by(EscalationModel.created_at.desc())
-            .limit(limit)
-            .offset(offset)
         )
+        if finding_id is not None:
+            statement = statement.where(EscalationModel.finding_id == finding_id)
+        result = await self._session.execute(statement.limit(limit).offset(offset))
         return [_to_domain(model) for model in result.scalars().all()]
 
-    async def count_by_status(self, *, status: EscalationStatus) -> int:
-        result = await self._session.execute(
-            select(func.count(EscalationModel.id)).where(EscalationModel.status == status)
-        )
+    async def count_by_status(
+        self, *, status: EscalationStatus, finding_id: UUID | None = None
+    ) -> int:
+        statement = select(func.count(EscalationModel.id)).where(EscalationModel.status == status)
+        if finding_id is not None:
+            statement = statement.where(EscalationModel.finding_id == finding_id)
+        result = await self._session.execute(statement)
         return int(result.scalar_one())
 
     async def update(self, escalation: Escalation) -> None:

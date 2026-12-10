@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Activity, CalendarDays, Gauge, Mail, Server, ShieldAlert } from "lucide-react";
+import { Activity, CalendarDays, Gauge, Mail, Package, ShieldAlert } from "lucide-react";
 
 import { SeverityBadge } from "@/components/events/severity-badge";
 import { Badge } from "@/components/ui/badge";
@@ -13,10 +13,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { RequestStatusBadge } from "@/components/provisioning/status-badge";
 import {
   listEvents,
   listFindings,
+  listProvisioningRequests,
   type Finding,
+  type ProvisioningRequest,
   type SecurityEvent,
   type Severity,
 } from "@/lib/api";
@@ -44,6 +47,9 @@ export default function DashboardPage() {
   const [openFindings, setOpenFindings] = useState<Finding[] | null>(null);
   const [openTotal, setOpenTotal] = useState<number | null>(null);
   const [findingsError, setFindingsError] = useState<string | null>(null);
+  const [pendingRequests, setPendingRequests] = useState<ProvisioningRequest[] | null>(null);
+  const [pendingTotal, setPendingTotal] = useState<number | null>(null);
+  const [requestsError, setRequestsError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,6 +73,22 @@ export default function DashboardPage() {
       })
       .catch((caught: unknown) => {
         if (!cancelled) setError(describeApiError(caught));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listProvisioningRequests("pending_approval", 3, 0)
+      .then((page) => {
+        if (cancelled) return;
+        setPendingRequests(page.requests);
+        setPendingTotal(page.total);
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setRequestsError(describeApiError(caught));
       });
     return () => {
       cancelled = true;
@@ -241,15 +263,61 @@ export default function DashboardPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Server className="size-4" />
+              <Package className="size-4" />
               Provisioning
             </CardTitle>
-            <CardDescription>Approvals and Terraform runs</CardDescription>
+            <CardDescription>
+              {pendingTotal === null
+                ? "Requests awaiting approval"
+                : `${pendingTotal} awaiting approval`}
+            </CardDescription>
           </CardHeader>
-          <CardContent className="text-muted-foreground text-sm">
-            Nothing has been requested yet. The approval workflow and Terraform provisioning
-            against the local AWS emulator (Floci) arrive in later backend stages; requests will
-            appear here.
+          <CardContent className="grid gap-3 text-sm">
+            {requestsError ? (
+              <p role="alert" className="text-destructive">
+                {requestsError}
+              </p>
+            ) : pendingRequests === null ? (
+              <p className="text-muted-foreground">Loading requests…</p>
+            ) : pendingRequests.length === 0 ? (
+              <p className="text-muted-foreground">
+                No requests awaiting approval.{" "}
+                <Link
+                  href="/provisioning/new"
+                  className="text-primary font-medium underline-offset-4 hover:underline"
+                >
+                  Submit one
+                </Link>
+                .
+              </p>
+            ) : (
+              <>
+                <ul className="grid gap-2.5">
+                  {pendingRequests.map((request) => (
+                    <li key={request.id} className="flex items-center justify-between gap-2">
+                      <Link
+                        href={`/provisioning/${request.id}`}
+                        className="min-w-0 truncate font-medium underline-offset-4 hover:underline"
+                      >
+                        {request.name}
+                      </Link>
+                      <span className="flex items-center gap-2">
+                        <span className="text-muted-foreground text-xs">
+                          {request.resource_type}
+                        </span>
+                        <RequestStatusBadge status={request.status} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <Link
+                  href="/provisioning"
+                  className="text-primary text-sm font-medium underline-offset-4 hover:underline"
+                >
+                  View all requests
+                </Link>
+              </>
+            )}
           </CardContent>
         </Card>
       </div>

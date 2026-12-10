@@ -172,6 +172,34 @@ async def test_escalation_flow(client: httpx.AsyncClient) -> None:
     assert reopened.status_code == 422
 
 
+async def test_request_search_and_finding_scoped_escalations(client: httpx.AsyncClient) -> None:
+    admin = await tokens_for(client, ADMIN_EMAIL)
+    created = await client.post(f"{API}/provisioning/requests", json=REQUEST_BODY, headers=admin)
+    assert created.status_code == 201, created.text
+
+    by_name = await client.get(f"{API}/provisioning/requests?q=sandbox", headers=admin)
+    no_match = await client.get(f"{API}/provisioning/requests?q=zzzznope", headers=admin)
+
+    assert by_name.json()["total"] == 1
+    assert by_name.json()["requests"][0]["name"] == "team-sandbox-vpc"
+    assert no_match.json()["total"] == 0
+
+    event = await client.post(f"{API}/events", json=RISKY_EVENT, headers=admin)
+    event_id = str(event.json()["id"])
+    enriched = await client.post(f"{API}/events/{event_id}/enrich", headers=admin)
+    finding_id = str(enriched.json()["finding"]["id"])
+    await client.post(
+        f"{API}/findings/{finding_id}/escalate", json={"reason": "needs eyes"}, headers=admin
+    )
+
+    scoped = await client.get(f"{API}/escalations?finding_id={finding_id}", headers=admin)
+    unscoped = await client.get(f"{API}/escalations?finding_id={uuid4()}", headers=admin)
+
+    assert scoped.json()["total"] == 1
+    assert scoped.json()["escalations"][0]["finding_id"] == finding_id
+    assert unscoped.json()["total"] == 0
+
+
 async def test_missing_objects_are_not_found(client: httpx.AsyncClient) -> None:
     admin = await tokens_for(client, ADMIN_EMAIL)
 

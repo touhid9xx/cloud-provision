@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.domain.exceptions import ResourceNotFoundError
@@ -35,23 +35,44 @@ class SqlAlchemyProvisioningRepository:
         return _to_domain(model) if model is not None else None
 
     async def list_by_status(
-        self, *, status: RequestStatus, limit: int, offset: int
+        self,
+        *,
+        status: RequestStatus,
+        limit: int,
+        offset: int,
+        q: str | None = None,
     ) -> list[ProvisioningRequest]:
-        result = await self._session.execute(
+        statement = (
             select(ProvisioningRequestModel)
             .where(ProvisioningRequestModel.status == status)
             .order_by(ProvisioningRequestModel.created_at.desc())
-            .limit(limit)
-            .offset(offset)
         )
+        if q:
+            pattern = f"%{q}%"
+            statement = statement.where(
+                or_(
+                    ProvisioningRequestModel.name.ilike(pattern),
+                    ProvisioningRequestModel.resource_type.ilike(pattern),
+                    ProvisioningRequestModel.region.ilike(pattern),
+                )
+            )
+        result = await self._session.execute(statement.limit(limit).offset(offset))
         return [_to_domain(model) for model in result.scalars().all()]
 
-    async def count_by_status(self, *, status: RequestStatus) -> int:
-        result = await self._session.execute(
-            select(func.count(ProvisioningRequestModel.id)).where(
-                ProvisioningRequestModel.status == status
-            )
+    async def count_by_status(self, *, status: RequestStatus, q: str | None = None) -> int:
+        statement = select(func.count(ProvisioningRequestModel.id)).where(
+            ProvisioningRequestModel.status == status
         )
+        if q:
+            pattern = f"%{q}%"
+            statement = statement.where(
+                or_(
+                    ProvisioningRequestModel.name.ilike(pattern),
+                    ProvisioningRequestModel.resource_type.ilike(pattern),
+                    ProvisioningRequestModel.region.ilike(pattern),
+                )
+            )
+        result = await self._session.execute(statement)
         return int(result.scalar_one())
 
     async def update(self, request: ProvisioningRequest) -> None:

@@ -129,12 +129,19 @@ class EscalationRepositoryPort(Protocol):
         """The escalation with this id, or ``None``."""
 
     async def list_by_status(
-        self, *, status: EscalationStatus, limit: int, offset: int
+        self,
+        *,
+        status: EscalationStatus,
+        limit: int,
+        offset: int,
+        finding_id: UUID | None = None,
     ) -> list[Escalation]:
-        """Escalations in one status, newest first."""
+        """Escalations in one status, newest first, optionally scoped to one finding."""
 
-    async def count_by_status(self, *, status: EscalationStatus) -> int:
-        """How many escalations hold a status."""
+    async def count_by_status(
+        self, *, status: EscalationStatus, finding_id: UUID | None = None
+    ) -> int:
+        """How many escalations hold a status (scoped to one finding when given)."""
 
     async def update(self, escalation: Escalation) -> None:
         """Persist the current state of an escalation that already exists."""
@@ -208,12 +215,17 @@ class ProvisioningRepositoryPort(Protocol):
         """The request with this id, or ``None``."""
 
     async def list_by_status(
-        self, *, status: RequestStatus, limit: int, offset: int
+        self,
+        *,
+        status: RequestStatus,
+        limit: int,
+        offset: int,
+        q: str | None = None,
     ) -> list[ProvisioningRequest]:
-        """Requests in one status, newest first."""
+        """Requests in one status, newest first; ``q`` searches name/type/region."""
 
-    async def count_by_status(self, *, status: RequestStatus) -> int:
-        """How many requests hold a status."""
+    async def count_by_status(self, *, status: RequestStatus, q: str | None = None) -> int:
+        """How many requests hold a status (and match ``q`` when given)."""
 
     async def update(self, request: ProvisioningRequest) -> None:
         """Persist the current state of a request that already exists."""

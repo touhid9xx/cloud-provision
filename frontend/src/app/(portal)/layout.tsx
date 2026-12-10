@@ -9,8 +9,10 @@ import {
   LayoutDashboard,
   Loader2,
   LogOut,
+  Package,
   ScrollText,
   ShieldAlert,
+  Siren,
   User as UserIcon,
   Users,
 } from "lucide-react";
@@ -83,6 +85,20 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
             >
               <ShieldAlert className="size-4" />
               Findings
+            </Link>
+            <Link
+              href="/provisioning"
+              className="hover:bg-accent hover:text-accent-foreground flex items-center gap-2 rounded-md px-3 py-2"
+            >
+              <Package className="size-4" />
+              Provisioning
+            </Link>
+            <Link
+              href="/escalations"
+              className="hover:bg-accent hover:text-accent-foreground flex items-center gap-2 rounded-md px-3 py-2"
+            >
+              <Siren className="size-4" />
+              Escalations
             </Link>
             <Link
               href="/account"

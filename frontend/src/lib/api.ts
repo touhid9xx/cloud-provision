@@ -346,3 +346,144 @@ export function listAudit(limit = 50, offset = 0): Promise<AuditListPage> {
     headers: bearerHeaders(),
   });
 }
+
+// --------------------------------------------------------------------------------------
+// Provisioning intake and escalations (F7)
+// --------------------------------------------------------------------------------------
+
+export type RequestStatus = "pending_approval" | "approved" | "rejected";
+
+export type EscalationStatus = FindingStatus;
+
+export interface ProvisioningRequest {
+  id: string;
+  requester_id: string;
+  resource_type: string;
+  region: string;
+  name: string;
+  config: Record<string, unknown>;
+  estimated_monthly_cost_cents: number;
+  estimated_monthly_cost_dollars: number;
+  status: RequestStatus;
+  created_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+}
+
+export interface ProvisioningListPage {
+  requests: ProvisioningRequest[];
+  total: number;
+  limit: number;
+  offset: number;
+  status: RequestStatus;
+}
+
+export interface CreateProvisioningPayload {
+  resource_type: string;
+  region: string;
+  name: string;
+  config: Record<string, unknown>;
+  estimated_monthly_cost_dollars: number;
+}
+
+export interface Escalation {
+  id: string;
+  finding_id: string;
+  event_id: string;
+  reason: string;
+  severity: Severity;
+  status: EscalationStatus;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface EscalationListPage {
+  escalations: Escalation[];
+  total: number;
+  limit: number;
+  offset: number;
+  status: EscalationStatus;
+}
+
+export function listProvisioningRequests(
+  status: RequestStatus,
+  limit = 50,
+  offset = 0,
+  q?: string,
+): Promise<ProvisioningListPage> {
+  const params = new URLSearchParams({
+    status,
+    limit: String(limit),
+    offset: String(offset),
+  });
+  if (q) params.set("q", q);
+  return request<ProvisioningListPage>(`/provisioning/requests?${params.toString()}`, {
+    method: "GET",
+    headers: bearerHeaders(),
+  });
+}
+
+export function createProvisioningRequest(
+  payload: CreateProvisioningPayload,
+): Promise<ProvisioningRequest> {
+  return request<ProvisioningRequest>("/provisioning/requests", {
+    method: "POST",
+    headers: bearerHeaders(),
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getProvisioningRequest(requestId: string): Promise<ProvisioningRequest> {
+  return request<ProvisioningRequest>(`/provisioning/requests/${requestId}`, {
+    method: "GET",
+    headers: bearerHeaders(),
+  });
+}
+
+export function decideProvisioningRequest(
+  requestId: string,
+  decision: "approved" | "rejected",
+): Promise<ProvisioningRequest> {
+  return request<ProvisioningRequest>(`/provisioning/requests/${requestId}/decide`, {
+    method: "POST",
+    headers: bearerHeaders(),
+    body: JSON.stringify({ decision }),
+  });
+}
+
+export function listEscalations(
+  status: EscalationStatus,
+  limit = 50,
+  offset = 0,
+  findingId?: string,
+): Promise<EscalationListPage> {
+  const params = new URLSearchParams({
+    status,
+    limit: String(limit),
+    offset: String(offset),
+  });
+  if (findingId) params.set("finding_id", findingId);
+  return request<EscalationListPage>(`/escalations?${params.toString()}`, {
+    method: "GET",
+    headers: bearerHeaders(),
+  });
+}
+
+export function escalateFinding(findingId: string, reason: string): Promise<Escalation> {
+  return request<Escalation>(`/findings/${findingId}/escalate`, {
+    method: "POST",
+    headers: bearerHeaders(),
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export function moveEscalation(
+  escalationId: string,
+  status: EscalationStatus,
+): Promise<Escalation> {
+  return request<Escalation>(`/escalations/${escalationId}/status`, {
+    method: "POST",
+    headers: bearerHeaders(),
+    body: JSON.stringify({ status }),
+  });
+}

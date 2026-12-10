@@ -193,6 +193,38 @@ async def test_escalate_and_close_round_trip(uow: FakeUnitOfWorkFactory) -> None
     assert uow.repos.audit.items[-1].action == "escalation.closed"
 
 
+async def test_request_search_and_finding_scoped_escalations(
+    uow: FakeUnitOfWorkFactory,
+) -> None:
+    from backend.application.use_cases.escalations import ListEscalations
+    from backend.application.use_cases.provisioning import ListProvisioningRequests
+
+    await make_create(uow).execute(**request_kwargs())
+    await make_create(uow).execute(
+        **request_kwargs(name="data-lake-s3", resource_type="s3", region="eu-west-2")
+    )
+
+    by_name = await ListProvisioningRequests(uow_factory=_factory(uow)).execute(q="sandbox")
+    by_region = await ListProvisioningRequests(uow_factory=_factory(uow)).execute(q="EU-WEST")
+    everything = await ListProvisioningRequests(uow_factory=_factory(uow)).execute(q="  ")
+
+    assert by_name.total == 1
+    assert by_name.items[0].name == "team-sandbox-vpc"
+    assert by_region.total == 1
+    assert by_region.items[0].name == "data-lake-s3"
+    assert everything.total == 2
+
+    _, finding_id = await enriched_finding(uow)
+    await EscalateFinding(uow_factory=_factory(uow)).execute(
+        finding_id=finding_id, actor_id=ACTOR, reason="needs eyes"
+    )
+    scoped = await ListEscalations(uow_factory=_factory(uow)).execute(finding_id=finding_id)
+    unscoped = await ListEscalations(uow_factory=_factory(uow)).execute(finding_id=uuid4())
+
+    assert scoped.total == 1
+    assert unscoped.total == 0
+
+
 async def test_escalating_a_missing_finding_is_not_found(uow: FakeUnitOfWorkFactory) -> None:
     with pytest.raises(ResourceNotFoundError):
         await EscalateFinding(uow_factory=_factory(uow)).execute(

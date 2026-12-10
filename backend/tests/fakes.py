@@ -267,14 +267,29 @@ class FakeEscalationRepository:
         return next((item for item in self.items if item.id == escalation_id), None)
 
     async def list_by_status(
-        self, *, status: EscalationStatus, limit: int, offset: int
+        self,
+        *,
+        status: EscalationStatus,
+        limit: int,
+        offset: int,
+        finding_id: UUID | None = None,
     ) -> list[Escalation]:
-        matching = [item for item in self.items if item.status == status]
+        matching = [
+            item
+            for item in self.items
+            if item.status == status and (finding_id is None or item.finding_id == finding_id)
+        ]
         matching.sort(key=lambda item: item.created_at, reverse=True)
         return matching[offset : offset + limit]
 
-    async def count_by_status(self, *, status: EscalationStatus) -> int:
-        return sum(1 for item in self.items if item.status == status)
+    async def count_by_status(
+        self, *, status: EscalationStatus, finding_id: UUID | None = None
+    ) -> int:
+        return sum(
+            1
+            for item in self.items
+            if item.status == status and (finding_id is None or item.finding_id == finding_id)
+        )
 
     async def update(self, escalation: Escalation) -> None:
         for index, stored in enumerate(self.items):
@@ -297,14 +312,19 @@ class FakeProvisioningRepository:
         return next((item for item in self.items if item.id == request_id), None)
 
     async def list_by_status(
-        self, *, status: RequestStatus, limit: int, offset: int
+        self,
+        *,
+        status: RequestStatus,
+        limit: int,
+        offset: int,
+        q: str | None = None,
     ) -> list[ProvisioningRequest]:
-        matching = [item for item in self.items if item.status == status]
+        matching = [item for item in self.items if _request_matches(item, status, q)]
         matching.sort(key=lambda item: item.created_at, reverse=True)
         return matching[offset : offset + limit]
 
-    async def count_by_status(self, *, status: RequestStatus) -> int:
-        return sum(1 for item in self.items if item.status == status)
+    async def count_by_status(self, *, status: RequestStatus, q: str | None = None) -> int:
+        return sum(1 for item in self.items if _request_matches(item, status, q))
 
     async def update(self, request: ProvisioningRequest) -> None:
         for index, stored in enumerate(self.items):
@@ -312,6 +332,17 @@ class FakeProvisioningRepository:
                 self.items[index] = request
                 return
         raise ResourceNotFoundError(f"Provisioning request {request.id} does not exist.")
+
+
+def _request_matches(request: ProvisioningRequest, status: RequestStatus, q: str | None) -> bool:
+    if request.status != status:
+        return False
+    if q:
+        needle = q.lower()
+        haystacks = (request.name.lower(), request.resource_type.lower(), request.region.lower())
+        if not any(needle in haystack for haystack in haystacks):
+            return False
+    return True
 
 
 class FakeRepos:

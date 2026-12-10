@@ -16,7 +16,7 @@ from typing import Literal
 from uuid import UUID
 
 from backend.application.ports import UnitOfWorkFactory
-from backend.application.use_cases.events import MAX_LIST_LIMIT
+from backend.application.use_cases.events import MAX_LIST_LIMIT, MAX_SEARCH_LENGTH
 from backend.domain.audit import AuditEntry
 from backend.domain.exceptions import (
     CostCapExceededError,
@@ -140,15 +140,27 @@ class ListProvisioningRequests:
         self.uow_factory = uow_factory
 
     async def execute(
-        self, *, status: RequestStatus = "pending_approval", limit: int = 50, offset: int = 0
+        self,
+        *,
+        status: RequestStatus = "pending_approval",
+        limit: int = 50,
+        offset: int = 0,
+        q: str | None = None,
     ) -> ProvisioningPage:
         if not 1 <= limit <= MAX_LIST_LIMIT:
             raise ValidationError(f"limit must be between 1 and {MAX_LIST_LIMIT}.")
         if offset < 0:
             raise ValidationError("offset must not be negative.")
+        normalized_q = q.strip() if q is not None else None
+        if normalized_q == "":
+            normalized_q = None
+        if normalized_q is not None and len(normalized_q) > MAX_SEARCH_LENGTH:
+            raise ValidationError(f"q must be at most {MAX_SEARCH_LENGTH} characters.")
         async with self.uow_factory() as uow:
-            items = await uow.provisioning.list_by_status(status=status, limit=limit, offset=offset)
-            total = await uow.provisioning.count_by_status(status=status)
+            items = await uow.provisioning.list_by_status(
+                status=status, limit=limit, offset=offset, q=normalized_q
+            )
+            total = await uow.provisioning.count_by_status(status=status, q=normalized_q)
         return ProvisioningPage(items=items, total=total, limit=limit, offset=offset, status=status)
 
 

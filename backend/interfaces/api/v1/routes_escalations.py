@@ -67,9 +67,10 @@ async def list_escalations(
     status_filter: EscalationStatus = Query(default="open", alias="status"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    finding_id: UUID | None = Query(default=None),
 ) -> EscalationListResponse:
     page = await ListEscalations(uow_factory=uow_factory).execute(
-        status=status_filter, limit=limit, offset=offset
+        status=status_filter, limit=limit, offset=offset, finding_id=finding_id
     )
     return EscalationListResponse(
         escalations=[EscalationResponse.from_domain(item) for item in page.items],

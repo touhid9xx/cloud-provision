@@ -81,9 +81,10 @@ async def list_requests(
     status_filter: RequestStatus = Query(default="pending_approval", alias="status"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    q: str | None = Query(default=None, max_length=256),
 ) -> ProvisioningListResponse:
     page = await ListProvisioningRequests(uow_factory=uow_factory).execute(
-        status=status_filter, limit=limit, offset=offset
+        status=status_filter, limit=limit, offset=offset, q=q
     )
     return ProvisioningListResponse(
         requests=[ProvisioningRequestResponse.from_domain(item) for item in page.items],

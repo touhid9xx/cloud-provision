@@ -95,15 +95,22 @@ class ListEscalations:
         self.uow_factory = uow_factory
 
     async def execute(
-        self, *, status: EscalationStatus = "open", limit: int = 50, offset: int = 0
+        self,
+        *,
+        status: EscalationStatus = "open",
+        limit: int = 50,
+        offset: int = 0,
+        finding_id: UUID | None = None,
     ) -> EscalationPage:
         if not 1 <= limit <= MAX_LIST_LIMIT:
             raise ValidationError(f"limit must be between 1 and {MAX_LIST_LIMIT}.")
         if offset < 0:
             raise ValidationError("offset must not be negative.")
         async with self.uow_factory() as uow:
-            items = await uow.escalations.list_by_status(status=status, limit=limit, offset=offset)
-            total = await uow.escalations.count_by_status(status=status)
+            items = await uow.escalations.list_by_status(
+                status=status, limit=limit, offset=offset, finding_id=finding_id
+            )
+            total = await uow.escalations.count_by_status(status=status, finding_id=finding_id)
         return EscalationPage(items=items, total=total, limit=limit, offset=offset, status=status)
 
 
