@@ -33,7 +33,7 @@ DEFAULT_MODULES_ROOT = _REPO_ROOT / "infrastructure" / "terraform" / "modules"
 def render_root_module(request: ProvisioningRequest, *, floci_endpoint: str) -> str:
     """The generated root module: provider + variables + one library module call."""
     endpoint = floci_endpoint.rstrip("/")
-    return f'''terraform {{
+    return f"""terraform {{
   required_version = ">= 1.9"
   required_providers {{
     aws = {{
@@ -73,7 +73,7 @@ module "this" {{
   name   = var.name
   config = var.config
 }}
-'''
+"""
 
 
 class TerraformExecutor:
@@ -217,7 +217,9 @@ class TerraformExecutor:
                 f"terraform {args[0]} timed out after {self._timeout_seconds}s"
             ) from None
         except FileNotFoundError:
-            raise TerraformExecutionError(f"terraform binary {binary!r} not found on PATH") from None
+            raise TerraformExecutionError(
+                f"terraform binary {binary!r} not found on PATH"
+            ) from None
         output = completed.stdout.decode("utf-8", errors="replace")
         if completed.returncode not in allow_exit_codes:
             raise TerraformExecutionError(
