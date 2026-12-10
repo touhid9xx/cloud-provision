@@ -12,9 +12,11 @@ from backend.core.config import Settings
 from backend.core.logging import configure_logging
 from backend.interfaces.api.v1.routes_audit import router as audit_router
 from backend.interfaces.api.v1.routes_auth import router as auth_router
+from backend.interfaces.api.v1.routes_escalations import router as escalations_router
 from backend.interfaces.api.v1.routes_events import router as events_router
 from backend.interfaces.api.v1.routes_findings import router as findings_router
 from backend.interfaces.api.v1.routes_health import router as health_router
+from backend.interfaces.api.v1.routes_provisioning import router as provisioning_router
 from backend.interfaces.errors import register_exception_handlers
 from backend.interfaces.middleware.errors import UnhandledExceptionMiddleware
 from backend.interfaces.middleware.request_id import RequestIdMiddleware
@@ -65,6 +67,8 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
     app.include_router(events_router, prefix=settings.API_PREFIX)
     app.include_router(findings_router, prefix=settings.API_PREFIX)
     app.include_router(audit_router, prefix=settings.API_PREFIX)
+    app.include_router(escalations_router, prefix=settings.API_PREFIX)
+    app.include_router(provisioning_router, prefix=settings.API_PREFIX)
 
     Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
     return app

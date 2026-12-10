@@ -1,15 +1,109 @@
 """SQLAlchemy repository for provisioning requests.
 
-Skeleton: the query and command methods arrive with the provisioning feature in a later stage.
+Bound to the Unit of Work's session: never opens one, never commits.
 """
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from typing import cast
+from uuid import UUID
+
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.domain.exceptions import ResourceNotFoundError
+from backend.domain.provisioning import (
+    REQUEST_STATUSES,
+    ProvisioningRequest,
+    RequestStatus,
+)
+from backend.infrastructure.models.provisioning import ProvisioningRequestModel
 
 
 class SqlAlchemyProvisioningRepository:
-    """Bound to the Unit of Work's session. Never opens a session, never commits."""
+    """``ProvisioningRepositoryPort`` over the Unit of Work's session."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def add(self, request: ProvisioningRequest) -> None:
+        self._session.add(_to_model(request))
+
+    async def by_id(self, request_id: UUID) -> ProvisioningRequest | None:
+        model = await self._session.get(ProvisioningRequestModel, request_id)
+        return _to_domain(model) if model is not None else None
+
+    async def list_by_status(
+        self, *, status: RequestStatus, limit: int, offset: int
+    ) -> list[ProvisioningRequest]:
+        result = await self._session.execute(
+            select(ProvisioningRequestModel)
+            .where(ProvisioningRequestModel.status == status)
+            .order_by(ProvisioningRequestModel.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return [_to_domain(model) for model in result.scalars().all()]
+
+    async def count_by_status(self, *, status: RequestStatus) -> int:
+        result = await self._session.execute(
+            select(func.count(ProvisioningRequestModel.id)).where(
+                ProvisioningRequestModel.status == status
+            )
+        )
+        return int(result.scalar_one())
+
+    async def update(self, request: ProvisioningRequest) -> None:
+        model = await self._session.get(ProvisioningRequestModel, request.id)
+        if model is None:
+            raise ResourceNotFoundError(f"Provisioning request {request.id} does not exist.")
+        model.status = request.status
+        model.decided_by = request.decided_by
+        model.decided_at = request.decided_at
+        await self._session.flush()
+
+
+def _to_model(request: ProvisioningRequest) -> ProvisioningRequestModel:
+    return ProvisioningRequestModel(
+        id=request.id,
+        requester_id=request.requester_id,
+        resource_type=request.resource_type,
+        region=request.region,
+        name=request.name,
+        config=dict(request.config),
+        estimated_monthly_cost_cents=request.estimated_monthly_cost_cents,
+        status=request.status,
+        created_at=request.created_at,
+        decided_by=request.decided_by,
+        decided_at=request.decided_at,
+    )
+
+
+def _to_domain(model: ProvisioningRequestModel) -> ProvisioningRequest:
+    if model.status not in REQUEST_STATUSES:
+        raise RuntimeError(f"Provisioning row holds {model.status!r}, which is not a status.")
+    return ProvisioningRequest(
+        id=model.id,
+        requester_id=model.requester_id,
+        resource_type=model.resource_type,
+        region=model.region,
+        name=model.name,
+        config=dict(model.config or {}),
+        estimated_monthly_cost_cents=model.estimated_monthly_cost_cents,
+        status=cast(RequestStatus, model.status),
+        created_at=_aware(model.created_at),
+        decided_by=model.decided_by,
+        decided_at=_aware_or_none(model.decided_at),
+    )
+
+
+def _aware(value: datetime) -> datetime:
+    """Read a stored timestamp as UTC when the dialect returned it naive (SQLite)."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def _aware_or_none(value: datetime | None) -> datetime | None:
+    return _aware(value) if value is not None else None

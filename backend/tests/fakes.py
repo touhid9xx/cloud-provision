@@ -11,10 +11,12 @@ from uuid import UUID
 from backend.application.ports import ComponentHealth, HealthStatus
 from backend.domain.audit import AuditEntry
 from backend.domain.enrichment import Enrichment
+from backend.domain.escalation import Escalation, EscalationStatus
 from backend.domain.event import SecurityEvent, Severity
 from backend.domain.exceptions import ResourceNotFoundError
 from backend.domain.finding import Finding, FindingStatus
 from backend.domain.outbox import OutboxMessage
+from backend.domain.provisioning import ProvisioningRequest, RequestStatus
 from backend.domain.user import User
 
 
@@ -252,6 +254,66 @@ def _finding_matches(finding: Finding, status: FindingStatus, q: str | None) -> 
     return True
 
 
+class FakeEscalationRepository:
+    """In-memory EscalationRepositoryPort."""
+
+    def __init__(self) -> None:
+        self.items: list[Escalation] = []
+
+    async def add(self, escalation: Escalation) -> None:
+        self.items.append(escalation)
+
+    async def by_id(self, escalation_id: UUID) -> Escalation | None:
+        return next((item for item in self.items if item.id == escalation_id), None)
+
+    async def list_by_status(
+        self, *, status: EscalationStatus, limit: int, offset: int
+    ) -> list[Escalation]:
+        matching = [item for item in self.items if item.status == status]
+        matching.sort(key=lambda item: item.created_at, reverse=True)
+        return matching[offset : offset + limit]
+
+    async def count_by_status(self, *, status: EscalationStatus) -> int:
+        return sum(1 for item in self.items if item.status == status)
+
+    async def update(self, escalation: Escalation) -> None:
+        for index, stored in enumerate(self.items):
+            if stored.id == escalation.id:
+                self.items[index] = escalation
+                return
+        raise ResourceNotFoundError(f"Escalation {escalation.id} does not exist.")
+
+
+class FakeProvisioningRepository:
+    """In-memory ProvisioningRepositoryPort."""
+
+    def __init__(self) -> None:
+        self.items: list[ProvisioningRequest] = []
+
+    async def add(self, request: ProvisioningRequest) -> None:
+        self.items.append(request)
+
+    async def by_id(self, request_id: UUID) -> ProvisioningRequest | None:
+        return next((item for item in self.items if item.id == request_id), None)
+
+    async def list_by_status(
+        self, *, status: RequestStatus, limit: int, offset: int
+    ) -> list[ProvisioningRequest]:
+        matching = [item for item in self.items if item.status == status]
+        matching.sort(key=lambda item: item.created_at, reverse=True)
+        return matching[offset : offset + limit]
+
+    async def count_by_status(self, *, status: RequestStatus) -> int:
+        return sum(1 for item in self.items if item.status == status)
+
+    async def update(self, request: ProvisioningRequest) -> None:
+        for index, stored in enumerate(self.items):
+            if stored.id == request.id:
+                self.items[index] = request
+                return
+        raise ResourceNotFoundError(f"Provisioning request {request.id} does not exist.")
+
+
 class FakeRepos:
     """The repository instances every unit from one factory hands out.
 
@@ -264,11 +326,11 @@ class FakeRepos:
         self.findings = FakeFindingRepository()
         self.enrichments = FakeEnrichmentRepository()
         self.triage = FakeRepository()
-        self.escalations = FakeRepository()
+        self.escalations = FakeEscalationRepository()
         self.audit = FakeAuditRepository()
         self.users = FakeUserRepository()
         self.outbox = FakeOutboxRepository()
-        self.provisioning = FakeRepository()
+        self.provisioning = FakeProvisioningRepository()
 
 
 class FakeUnitOfWork:

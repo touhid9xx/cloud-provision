@@ -17,9 +17,11 @@ from uuid import UUID
 
 from backend.domain.audit import AuditEntry
 from backend.domain.enrichment import Enrichment
+from backend.domain.escalation import Escalation, EscalationStatus
 from backend.domain.event import SecurityEvent, Severity
 from backend.domain.finding import Finding, FindingStatus
 from backend.domain.outbox import OutboxMessage
+from backend.domain.provisioning import ProvisioningRequest, RequestStatus
 from backend.domain.user import Role, User
 
 
@@ -120,6 +122,23 @@ class TriageRepositoryPort(Protocol):
 class EscalationRepositoryPort(Protocol):
     """Persistence contract for escalations."""
 
+    async def add(self, escalation: Escalation) -> None:
+        """Stage a new escalation for the Unit of Work to commit."""
+
+    async def by_id(self, escalation_id: UUID) -> Escalation | None:
+        """The escalation with this id, or ``None``."""
+
+    async def list_by_status(
+        self, *, status: EscalationStatus, limit: int, offset: int
+    ) -> list[Escalation]:
+        """Escalations in one status, newest first."""
+
+    async def count_by_status(self, *, status: EscalationStatus) -> int:
+        """How many escalations hold a status."""
+
+    async def update(self, escalation: Escalation) -> None:
+        """Persist the current state of an escalation that already exists."""
+
 
 class AuditRepositoryPort(Protocol):
     """Persistence contract for the append-only audit log (no update/delete)."""
@@ -181,6 +200,23 @@ class OutboxRepositoryPort(Protocol):
 
 class ProvisioningRepositoryPort(Protocol):
     """Persistence contract for provisioning requests."""
+
+    async def add(self, request: ProvisioningRequest) -> None:
+        """Stage a new request for the Unit of Work to commit."""
+
+    async def by_id(self, request_id: UUID) -> ProvisioningRequest | None:
+        """The request with this id, or ``None``."""
+
+    async def list_by_status(
+        self, *, status: RequestStatus, limit: int, offset: int
+    ) -> list[ProvisioningRequest]:
+        """Requests in one status, newest first."""
+
+    async def count_by_status(self, *, status: RequestStatus) -> int:
+        """How many requests hold a status."""
+
+    async def update(self, request: ProvisioningRequest) -> None:
+        """Persist the current state of a request that already exists."""
 
 
 class UnitOfWork(Protocol):

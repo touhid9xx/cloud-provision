@@ -1,0 +1,125 @@
+"""Provisioning intake endpoints.
+
+* ``POST /provisioning/requests`` - submit a request (any signed-in account;
+  allowlist + cost-cap policy enforced in the use case). 201.
+* ``GET /provisioning/requests`` - requests in one status, newest first.
+* ``GET /provisioning/requests/{request_id}`` - one request.
+* ``POST /provisioning/requests/{request_id}/decide`` - approve/reject
+  (admin only, audited). Execution is a later stage; ``approved`` is the
+  hand-off state.
+"""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, status
+
+from backend.application.ports import UnitOfWorkFactory
+from backend.application.use_cases.provisioning import (
+    CreateProvisioningRequest,
+    DecideProvisioningRequest,
+    GetProvisioningRequest,
+    ListProvisioningRequests,
+)
+from backend.core.config import Settings
+from backend.domain.provisioning import ProvisioningRequest, RequestStatus
+from backend.domain.user import User
+from backend.interfaces.deps import (
+    get_current_user,
+    get_settings,
+    get_uow_factory,
+    require_roles,
+)
+from backend.interfaces.schemas.provisioning import (
+    CreateProvisioningRequestRequest,
+    DecideRequest,
+    ProvisioningListResponse,
+    ProvisioningRequestResponse,
+)
+
+router = APIRouter(tags=["provisioning"])
+
+_decider_required = require_roles("admin")
+
+
+@router.post(
+    "/provisioning/requests",
+    response_model=ProvisioningRequestResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Submit a provisioning request",
+)
+async def create_request(
+    payload: CreateProvisioningRequestRequest,
+    user: User = Depends(get_current_user),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+    settings: Settings = Depends(get_settings),
+) -> ProvisioningRequestResponse:
+    created = await CreateProvisioningRequest(
+        uow_factory=uow_factory,
+        approved_modules=settings.approved_modules,
+        monthly_cost_cap_dollars=settings.PROVISIONING_MONTHLY_COST_CAP,
+    ).execute(
+        requester_id=user.id,
+        resource_type=payload.resource_type,
+        region=payload.region,
+        name=payload.name,
+        config=payload.config,
+        estimated_monthly_cost_dollars=payload.estimated_monthly_cost_dollars,
+    )
+    return ProvisioningRequestResponse.from_domain(created)
+
+
+@router.get(
+    "/provisioning/requests",
+    response_model=ProvisioningListResponse,
+    summary="Requests in one status, newest first",
+)
+async def list_requests(
+    _user: User = Depends(get_current_user),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+    status_filter: RequestStatus = Query(default="pending_approval", alias="status"),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> ProvisioningListResponse:
+    page = await ListProvisioningRequests(uow_factory=uow_factory).execute(
+        status=status_filter, limit=limit, offset=offset
+    )
+    return ProvisioningListResponse(
+        requests=[ProvisioningRequestResponse.from_domain(item) for item in page.items],
+        total=page.total,
+        limit=page.limit,
+        offset=page.offset,
+        status=page.status,
+    )
+
+
+@router.get(
+    "/provisioning/requests/{request_id}",
+    response_model=ProvisioningRequestResponse,
+    summary="One provisioning request",
+)
+async def get_request(
+    request_id: UUID,
+    _user: User = Depends(get_current_user),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+) -> ProvisioningRequestResponse:
+    request = await GetProvisioningRequest(uow_factory=uow_factory).execute(request_id=request_id)
+    return ProvisioningRequestResponse.from_domain(request)
+
+
+@router.post(
+    "/provisioning/requests/{request_id}/decide",
+    response_model=ProvisioningRequestResponse,
+    summary="Approve or reject a request (admin, audited)",
+)
+async def decide_request(
+    request_id: UUID,
+    payload: DecideRequest,
+    user: User = Depends(_decider_required),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+) -> ProvisioningRequestResponse:
+    decided: ProvisioningRequest = await DecideProvisioningRequest(uow_factory=uow_factory).execute(
+        request_id=request_id, decision=payload.decision, actor_id=user.id
+    )
+    return ProvisioningRequestResponse.from_domain(decided)
