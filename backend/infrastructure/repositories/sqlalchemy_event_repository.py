@@ -8,11 +8,12 @@ what ultimately guarantees one row per producer retry.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import Select
 
 from backend.domain.event import SEVERITIES, EventStatus, SecurityEvent, Severity
 from backend.infrastructure.models.event import EventModel
@@ -51,25 +52,51 @@ class SqlAlchemyEventRepository:
         offset: int,
         severity: Severity | None = None,
         source: str | None = None,
+        q: str | None = None,
     ) -> list[SecurityEvent]:
         statement = select(EventModel).order_by(
             EventModel.occurred_at.desc(), EventModel.received_at.desc()
         )
-        if severity is not None:
-            statement = statement.where(EventModel.severity == severity)
-        if source is not None:
-            statement = statement.where(EventModel.source == source)
+        statement = _filtered(statement, severity=severity, source=source, q=q)
         result = await self._session.execute(statement.limit(limit).offset(offset))
         return [_to_domain(model) for model in result.scalars().all()]
 
-    async def count(self, *, severity: Severity | None = None, source: str | None = None) -> int:
-        statement = select(func.count(EventModel.id))
-        if severity is not None:
-            statement = statement.where(EventModel.severity == severity)
-        if source is not None:
-            statement = statement.where(EventModel.source == source)
+    async def count(
+        self,
+        *,
+        severity: Severity | None = None,
+        source: str | None = None,
+        q: str | None = None,
+    ) -> int:
+        statement = _filtered(
+            select(func.count(EventModel.id)), severity=severity, source=source, q=q
+        )
         result = await self._session.execute(statement)
         return int(result.scalar_one())
+
+
+def _filtered(
+    statement: Select[tuple[Any]],
+    *,
+    severity: Severity | None,
+    source: str | None,
+    q: str | None,
+) -> Select[tuple[Any]]:
+    """Apply the optional list filters to a select over ``events``."""
+    if severity is not None:
+        statement = statement.where(EventModel.severity == severity)
+    if source is not None:
+        statement = statement.where(EventModel.source == source)
+    if q:
+        pattern = f"%{q}%"
+        statement = statement.where(
+            or_(
+                EventModel.title.ilike(pattern),
+                EventModel.summary.ilike(pattern),
+                EventModel.external_id.ilike(pattern),
+            )
+        )
+    return statement
 
 
 def _to_model(event: SecurityEvent) -> EventModel:

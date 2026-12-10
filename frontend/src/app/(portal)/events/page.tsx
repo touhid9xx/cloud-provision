@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
 
 import { SeverityBadge } from "@/components/events/severity-badge";
 import { Button } from "@/components/ui/button";
@@ -17,10 +17,7 @@ const PAGE_SIZE = 10;
 
 const SEVERITY_OPTIONS: Array<Severity | "all"> = ["all", "critical", "high", "medium", "low", "info"];
 
-const selectClasses =
-  "flex h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
-type AppliedFilters = { severity: Severity | "all"; source: string };
+type AppliedFilters = { severity: Severity | "all"; source: string; q: string };
 
 export default function EventsPage() {
   const { user } = useAuth();
@@ -28,15 +25,16 @@ export default function EventsPage() {
   const [page, setPage] = useState<EventListPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [severitySelect, setSeveritySelect] = useState<Severity | "all">("all");
+  const [qInput, setQInput] = useState("");
   const [sourceInput, setSourceInput] = useState("");
-  const [applied, setApplied] = useState<AppliedFilters>({ severity: "all", source: "" });
+  const [applied, setApplied] = useState<AppliedFilters>({ severity: "all", source: "", q: "" });
 
   useEffect(() => {
     let cancelled = false;
     void listEvents(PAGE_SIZE, offset, {
       severity: applied.severity === "all" ? undefined : applied.severity,
       source: applied.source || undefined,
+      q: applied.q || undefined,
     })
       .then((result) => {
         if (cancelled) return;
@@ -61,22 +59,29 @@ export default function EventsPage() {
   }
 
   function applyFilters() {
-    setApplied({ severity: severitySelect, source: sourceInput.trim() });
+    setApplied({ severity: applied.severity, source: sourceInput.trim(), q: qInput.trim() });
+    setOffset(0);
+    setPage(null);
+    setLoading(true);
+  }
+
+  function applySeverity(option: Severity | "all") {
+    setApplied((current) => ({ ...current, severity: option }));
     setOffset(0);
     setPage(null);
     setLoading(true);
   }
 
   function clearFilters() {
-    setSeveritySelect("all");
+    setQInput("");
     setSourceInput("");
-    setApplied({ severity: "all", source: "" });
+    setApplied({ severity: "all", source: "", q: "" });
     setOffset(0);
     setPage(null);
     setLoading(true);
   }
 
-  const filtering = applied.severity !== "all" || applied.source !== "";
+  const filtering = applied.severity !== "all" || applied.source !== "" || applied.q !== "";
 
   const canIngest = user?.role === "admin" || user?.role === "operator";
   const total = page?.total ?? 0;
@@ -100,51 +105,81 @@ export default function EventsPage() {
         ) : null}
       </div>
 
-      <form
-        className="flex flex-wrap items-end gap-3"
-        onSubmit={(formEvent) => {
-          formEvent.preventDefault();
-          applyFilters();
-        }}
-      >
-        <div className="grid gap-1.5">
-          <label htmlFor="severity-filter" className="text-sm font-medium">
-            Severity
-          </label>
-          <select
-            id="severity-filter"
-            className={`${selectClasses} w-40`}
-            value={severitySelect}
-            onChange={(event) => setSeveritySelect(event.target.value as Severity | "all")}
-          >
-            {SEVERITY_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {option === "all" ? "All severities" : option}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="grid gap-1.5">
-          <label htmlFor="source-filter" className="text-sm font-medium">
-            Source
-          </label>
+      <div className="mx-auto grid w-full max-w-2xl gap-4">
+        <form
+          className="flex flex-wrap items-center justify-center gap-2"
+          onSubmit={(formEvent) => {
+            formEvent.preventDefault();
+            applyFilters();
+          }}
+        >
+          <div className="focus-within:ring-ring bg-card shadow-sm focus-within:shadow-md flex h-11 min-w-56 flex-1 items-center gap-2 rounded-full border border-input px-4 transition-shadow focus-within:ring-2">
+            <Search className="text-muted-foreground size-4 shrink-0" />
+            <label htmlFor="event-search" className="sr-only">
+              Search events
+            </label>
+            <input
+              id="event-search"
+              className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-sm outline-none"
+              placeholder="Search by title, summary or external ID"
+              value={qInput}
+              onChange={(event) => setQInput(event.target.value)}
+            />
+            {qInput ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setQInput("")}
+                className="text-muted-foreground hover:text-foreground shrink-0 rounded-full p-1"
+              >
+                <X className="size-4" />
+              </button>
+            ) : null}
+          </div>
           <Input
             id="source-filter"
-            className="w-48"
-            placeholder="guardduty"
+            aria-label="Filter by source"
+            className="bg-card h-11 w-44 shrink-0 rounded-full px-4 shadow-sm"
+            placeholder="Source (e.g. guardduty)"
             value={sourceInput}
             onChange={(event) => setSourceInput(event.target.value)}
           />
-        </div>
-        <Button type="submit" variant="outline">
-          Filter
-        </Button>
-        {filtering ? (
-          <Button type="button" variant="ghost" onClick={clearFilters}>
-            Clear filters
+          <Button type="submit" className="h-11 shrink-0 rounded-full px-5">
+            <Search />
+            Search
           </Button>
-        ) : null}
-      </form>
+        </form>
+
+        <div className="flex flex-wrap items-center justify-center gap-2" role="group" aria-label="Filter by severity">
+          {SEVERITY_OPTIONS.map((option) => {
+            const selected = applied.severity === option;
+            return (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => applySeverity(option)}
+                className={
+                  selected
+                    ? "bg-primary text-primary-foreground border-primary rounded-full border px-3.5 py-1.5 text-xs font-medium capitalize shadow-sm"
+                    : "bg-card hover:bg-accent text-muted-foreground hover:text-accent-foreground rounded-full border border-input px-3.5 py-1.5 text-xs font-medium capitalize"
+                }
+              >
+                {option === "all" ? "All severities" : option}
+              </button>
+            );
+          })}
+          {filtering ? (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="text-muted-foreground hover:text-foreground px-2 py-1.5 text-xs font-medium underline-offset-4 hover:underline"
+            >
+              Clear all
+            </button>
+          ) : null}
+        </div>
+      </div>
 
       {error ? (
         <p

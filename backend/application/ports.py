@@ -50,10 +50,21 @@ class EventRepositoryPort(Protocol):
         offset: int,
         severity: Severity | None = None,
         source: str | None = None,
+        q: str | None = None,
     ) -> list[SecurityEvent]:
-        """Newest events first (by when they occurred), one page, optionally filtered."""
+        """Newest events first (by when they occurred), one page, optionally filtered.
 
-    async def count(self, *, severity: Severity | None = None, source: str | None = None) -> int:
+        ``q`` is a case-insensitive substring matched against the title,
+        summary and external id (the portal search box).
+        """
+
+    async def count(
+        self,
+        *,
+        severity: Severity | None = None,
+        source: str | None = None,
+        q: str | None = None,
+    ) -> int:
         """How many events match the optional filters (all events when unset)."""
 
 

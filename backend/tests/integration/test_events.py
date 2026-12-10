@@ -150,6 +150,29 @@ async def test_list_filters_by_severity_and_source(client: httpx.AsyncClient) ->
     assert bogus.json()["error"]["code"] == "invalid_request"
 
 
+async def test_list_searches_with_q(client: httpx.AsyncClient) -> None:
+    admin = await tokens_for(client, ADMIN_EMAIL)
+    await client.post(f"{API}/events", json=EVENT_PAYLOAD, headers=admin)
+    await client.post(
+        f"{API}/events",
+        json={
+            **EVENT_PAYLOAD,
+            "external_id": "evt-plain-1",
+            "title": "Routine probe",
+            "summary": "Nothing relevant here.",
+        },
+        headers=admin,
+    )
+
+    found = await client.get(f"{API}/events?q=console", headers=admin)
+    all_events = await client.get(f"{API}/events?q=%20%20", headers=admin)
+
+    assert found.status_code == 200
+    assert found.json()["total"] == 1
+    assert found.json()["events"][0]["external_id"] == "evt-http-1"
+    assert all_events.json()["total"] == 2
+
+
 async def test_a_naive_timestamp_is_refused_by_the_domain(client: httpx.AsyncClient) -> None:
     admin = await tokens_for(client, ADMIN_EMAIL)
 

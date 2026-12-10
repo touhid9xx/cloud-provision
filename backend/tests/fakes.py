@@ -102,27 +102,37 @@ class FakeEventRepository:
         offset: int,
         severity: Severity | None = None,
         source: str | None = None,
+        q: str | None = None,
     ) -> list[SecurityEvent]:
-        matching = [
-            event
-            for event in self.items
-            if (severity is None or event.severity == severity)
-            and (source is None or event.source == source)
-        ]
+        matching = [event for event in self.items if _matches(event, severity, source, q)]
         newest = sorted(
             matching, key=lambda event: (event.occurred_at, event.received_at), reverse=True
         )
         return newest[offset : offset + limit]
 
-    async def count(self, *, severity: Severity | None = None, source: str | None = None) -> int:
-        return len(
-            [
-                event
-                for event in self.items
-                if (severity is None or event.severity == severity)
-                and (source is None or event.source == source)
-            ]
-        )
+    async def count(
+        self,
+        *,
+        severity: Severity | None = None,
+        source: str | None = None,
+        q: str | None = None,
+    ) -> int:
+        return len([event for event in self.items if _matches(event, severity, source, q)])
+
+
+def _matches(
+    event: SecurityEvent, severity: Severity | None, source: str | None, q: str | None
+) -> bool:
+    if severity is not None and event.severity != severity:
+        return False
+    if source is not None and event.source != source:
+        return False
+    if q:
+        needle = q.lower()
+        haystacks = (event.title.lower(), (event.summary or "").lower(), event.external_id.lower())
+        if not any(needle in haystack for haystack in haystacks):
+            return False
+    return True
 
 
 class FakeOutboxRepository:

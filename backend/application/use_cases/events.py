@@ -20,6 +20,7 @@ from backend.domain.exceptions import ResourceNotFoundError, ValidationError
 from backend.domain.outbox import OutboxMessage
 
 MAX_LIST_LIMIT = 200
+MAX_SEARCH_LENGTH = 256
 
 #: Topic the relay publishes stored-event notifications to (B4).
 EVENT_RECEIVED_TOPIC = "security.events.received"
@@ -119,6 +120,7 @@ class ListEvents:
         offset: int = 0,
         severity: Severity | None = None,
         source: str | None = None,
+        q: str | None = None,
     ) -> EventPage:
         if not 1 <= limit <= MAX_LIST_LIMIT:
             raise ValidationError(f"limit must be between 1 and {MAX_LIST_LIMIT}.")
@@ -127,11 +129,22 @@ class ListEvents:
         normalized_source = source.strip() if source is not None else None
         if normalized_source == "":
             raise ValidationError("source filter must not be empty.")
+        normalized_q = q.strip() if q is not None else None
+        if normalized_q == "":
+            normalized_q = None
+        if normalized_q is not None and len(normalized_q) > MAX_SEARCH_LENGTH:
+            raise ValidationError(f"q must be at most {MAX_SEARCH_LENGTH} characters.")
         async with self.uow_factory() as uow:
             items = await uow.events.list_recent(
-                limit=limit, offset=offset, severity=severity, source=normalized_source
+                limit=limit,
+                offset=offset,
+                severity=severity,
+                source=normalized_source,
+                q=normalized_q,
             )
-            total = await uow.events.count(severity=severity, source=normalized_source)
+            total = await uow.events.count(
+                severity=severity, source=normalized_source, q=normalized_q
+            )
         return EventPage(items=items, total=total, limit=limit, offset=offset)
 
 

@@ -85,9 +85,10 @@ async def list_events(
     offset: int = Query(default=0, ge=0),
     severity: Severity | None = Query(default=None),
     source: str | None = Query(default=None, max_length=128),
+    q: str | None = Query(default=None, max_length=256),
 ) -> EventListResponse:
     page = await ListEvents(uow_factory=uow_factory).execute(
-        limit=limit, offset=offset, severity=severity, source=source
+        limit=limit, offset=offset, severity=severity, source=source, q=q
     )
     return EventListResponse(
         events=[EventResponse.from_domain(event) for event in page.items],

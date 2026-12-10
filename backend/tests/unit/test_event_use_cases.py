@@ -158,3 +158,29 @@ async def test_list_filters_by_severity_and_source(uow: FakeUnitOfWorkFactory) -
 async def test_list_rejects_a_blank_source_filter(uow: FakeUnitOfWorkFactory) -> None:
     with pytest.raises(ValidationError):
         await ListEvents(uow_factory=_factory(uow)).execute(source="   ")
+
+
+async def test_list_searches_title_summary_and_external_id(
+    uow: FakeUnitOfWorkFactory,
+) -> None:
+    await ingest(uow, external_id="evt-needle-1", title="Console login without MFA")
+    await ingest(
+        uow,
+        external_id="evt-2",
+        title="Routine probe",
+        summary="The needle hides in the summary",
+    )
+    await ingest(uow, external_id="evt-3", title="Unrelated finding")
+
+    by_title = await ListEvents(uow_factory=_factory(uow)).execute(q="console")
+    by_summary = await ListEvents(uow_factory=_factory(uow)).execute(q="NEEDLE")
+    by_external = await ListEvents(uow_factory=_factory(uow)).execute(q="evt-needle")
+    no_match = await ListEvents(uow_factory=_factory(uow)).execute(q="zzzz")
+
+    assert [event.external_id for event in by_title.items] == ["evt-needle-1"]
+    assert {event.external_id for event in by_summary.items} == {"evt-needle-1", "evt-2"}
+    assert [event.external_id for event in by_external.items] == ["evt-needle-1"]
+    assert no_match.total == 0
+    # A blank search box is "no filter", not an error.
+    blank = await ListEvents(uow_factory=_factory(uow)).execute(q="   ")
+    assert blank.total == 3
