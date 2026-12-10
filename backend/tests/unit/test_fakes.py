@@ -9,13 +9,13 @@ from backend.tests.fakes import FakeHealth, FakeUnitOfWork, FakeUnitOfWorkFactor
 
 async def test_fake_unit_counts_a_single_commit(fake_uow: FakeUnitOfWork) -> None:
     async with fake_uow as uow:
-        uow.events.add({"id": 1})
+        uow.outbox.add({"id": 1})
         await uow.commit()
 
     assert fake_uow.commit_count == 1
     assert fake_uow.rollback_count == 0
     assert fake_uow.enter_count == 1
-    assert fake_uow.events.items == [{"id": 1}]
+    assert fake_uow.outbox.items == [{"id": 1}]
 
 
 async def _raise_inside(fake_uow: FakeUnitOfWork) -> None:

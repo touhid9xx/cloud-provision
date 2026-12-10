@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from backend.application.ports import ComponentHealth, HealthStatus
+from backend.domain.event import SecurityEvent
 from backend.domain.exceptions import ResourceNotFoundError
 from backend.domain.user import User
 
@@ -74,6 +75,34 @@ class FakeUserRepository:
         return list(self.items)
 
 
+class FakeEventRepository:
+    """In-memory EventRepositoryPort. Pages newest-first, like the SQL one."""
+
+    def __init__(self) -> None:
+        self.items: list[SecurityEvent] = []
+
+    async def add(self, event: SecurityEvent) -> None:
+        self.items.append(event)
+
+    async def by_id(self, event_id: UUID) -> SecurityEvent | None:
+        return next((event for event in self.items if event.id == event_id), None)
+
+    async def by_dedup_key(
+        self, *, tenant_id: UUID, source: str, external_id: str
+    ) -> SecurityEvent | None:
+        key = (tenant_id, source, external_id)
+        return next((event for event in self.items if event.dedup_key() == key), None)
+
+    async def list_recent(self, *, limit: int, offset: int) -> list[SecurityEvent]:
+        newest = sorted(
+            self.items, key=lambda event: (event.occurred_at, event.received_at), reverse=True
+        )
+        return newest[offset : offset + limit]
+
+    async def count(self) -> int:
+        return len(self.items)
+
+
 class FakeRepos:
     """The repository instances every unit from one factory hands out.
 
@@ -82,7 +111,7 @@ class FakeRepos:
     """
 
     def __init__(self) -> None:
-        self.events = FakeRepository()
+        self.events = FakeEventRepository()
         self.findings = FakeRepository()
         self.enrichments = FakeRepository()
         self.triage = FakeRepository()

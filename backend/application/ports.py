@@ -15,15 +15,38 @@ from types import TracebackType
 from typing import Literal, Protocol
 from uuid import UUID
 
+from backend.domain.event import SecurityEvent
 from backend.domain.user import Role, User
 
 
 # --------------------------------------------------------------------------------------
-# Repository ports. The B1 skeleton is intentionally empty: the query and command
-# methods arrive with the entities in stages B2/B3/B4/B14.
+# Repository ports. The remaining B1 placeholders (findings, enrichments, triage,
+# escalations, audit, outbox, provisioning) gain their methods with their stages.
 # --------------------------------------------------------------------------------------
 class EventRepositoryPort(Protocol):
-    """Persistence contract for security events."""
+    """Persistence contract for security events.
+
+    ``by_dedup_key`` is the ingestion idempotency read: the ingest use case
+    checks it before writing, and the ``events`` table's unique constraint on
+    the same key is the backstop for racing producers.
+    """
+
+    async def add(self, event: SecurityEvent) -> None:
+        """Stage a new event for the Unit of Work to commit."""
+
+    async def by_id(self, event_id: UUID) -> SecurityEvent | None:
+        """The event with this id, or ``None``."""
+
+    async def by_dedup_key(
+        self, *, tenant_id: UUID, source: str, external_id: str
+    ) -> SecurityEvent | None:
+        """The already-stored event for a dedup key, or ``None``."""
+
+    async def list_recent(self, *, limit: int, offset: int) -> list[SecurityEvent]:
+        """Newest events first (by when they occurred), one page."""
+
+    async def count(self) -> int:
+        """How many events have been received in total."""
 
 
 class FindingRepositoryPort(Protocol):

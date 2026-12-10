@@ -69,6 +69,8 @@ class Settings(BaseSettings):
 
     # KAFKA_*
     KAFKA_BOOTSTRAP_SERVERS: str = "localhost:9092"
+    KAFKA_EVENTS_TOPIC: str = "security.events.raw"
+    KAFKA_CONSUMER_GROUP_ID: str = "cloud-provision-ingestion"
 
     # CELERY_*
     CELERY_RESULT_EXPIRY_SECONDS: int = Field(default=3600, ge=1)
