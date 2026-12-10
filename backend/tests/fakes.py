@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from types import TracebackType
 from typing import Any
 from uuid import UUID
@@ -10,6 +11,7 @@ from uuid import UUID
 from backend.application.ports import ComponentHealth, HealthStatus
 from backend.domain.event import SecurityEvent, Severity
 from backend.domain.exceptions import ResourceNotFoundError
+from backend.domain.outbox import OutboxMessage
 from backend.domain.user import User
 
 
@@ -123,6 +125,32 @@ class FakeEventRepository:
         )
 
 
+class FakeOutboxRepository:
+    """In-memory OutboxRepositoryPort. Due means pending and time reached."""
+
+    def __init__(self) -> None:
+        self.items: list[OutboxMessage] = []
+
+    async def add(self, message: OutboxMessage) -> None:
+        self.items.append(message)
+
+    async def fetch_due(self, *, now: datetime, limit: int) -> list[OutboxMessage]:
+        due = [
+            message
+            for message in self.items
+            if message.status == "pending" and message.available_at <= now
+        ]
+        due.sort(key=lambda message: message.created_at)
+        return due[:limit]
+
+    async def save(self, message: OutboxMessage) -> None:
+        for index, stored in enumerate(self.items):
+            if stored.id == message.id:
+                self.items[index] = message
+                return
+        raise ResourceNotFoundError(f"Outbox message {message.id} does not exist.")
+
+
 class FakeRepos:
     """The repository instances every unit from one factory hands out.
 
@@ -138,7 +166,7 @@ class FakeRepos:
         self.escalations = FakeRepository()
         self.audit = FakeRepository()
         self.users = FakeUserRepository()
-        self.outbox = FakeRepository()
+        self.outbox = FakeOutboxRepository()
         self.provisioning = FakeRepository()
 
 

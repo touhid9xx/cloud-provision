@@ -1,8 +1,9 @@
-"""Ingestion worker entrypoint: ``python -m backend.worker``.
+"""Worker entrypoint: ``python -m backend.worker``.
 
-Runs the Kafka event consumer until interrupted. On Windows the selector
-event loop is chosen first (psycopg refuses the default Proactor loop, same
-as ``python -m backend``); on Linux this is a no-op.
+Runs the Kafka event consumer (raw topic → events table) and the outbox relay
+(outbox table → Kafka) side by side until interrupted. On Windows the
+selector event loop is chosen first (psycopg refuses the default Proactor
+loop, same as ``python -m backend``); on Linux this is a no-op.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from backend.composition.container import build_container
 from backend.core.config import Settings
 from backend.core.logging import configure_logging
 from backend.infrastructure.messaging.kafka_event_consumer import KafkaEventConsumer
+from backend.infrastructure.messaging.outbox_relay import AiokafkaOutboxProducer, OutboxRelay
 
 
 async def _run() -> None:
@@ -29,8 +31,18 @@ async def _run() -> None:
         tenant_id=settings.TENANT_DEFAULT_ID,
         ingest=IngestEvent(uow_factory=container.uow_factory),
     )
+    relay = OutboxRelay(
+        uow_factory=container.uow_factory,
+        producer=AiokafkaOutboxProducer(
+            bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS,
+        ),
+        batch_size=settings.OUTBOX_BATCH_SIZE,
+        interval_seconds=settings.OUTBOX_RELAY_INTERVAL_SECONDS,
+        max_attempts=settings.OUTBOX_MAX_ATTEMPTS,
+        dlq_topic=settings.OUTBOX_DLQ_TOPIC,
+    )
     try:
-        await consumer.run_forever()
+        await asyncio.gather(consumer.run_forever(), relay.run_forever())
     finally:
         await container.engine.dispose()
 

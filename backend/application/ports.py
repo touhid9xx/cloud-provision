@@ -16,6 +16,7 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 from backend.domain.event import SecurityEvent, Severity
+from backend.domain.outbox import OutboxMessage
 from backend.domain.user import Role, User
 
 
@@ -104,7 +105,21 @@ class UserRepositoryPort(Protocol):
 
 
 class OutboxRepositoryPort(Protocol):
-    """Persistence contract for the transactional outbox."""
+    """Persistence contract for the transactional outbox.
+
+    Writers call ``add`` inside their own Unit of Work, so the message commits
+    atomically with the business write. The relay calls ``fetch_due``/``save``
+    in short transactions of its own, after the broker has accepted a message.
+    """
+
+    async def add(self, message: OutboxMessage) -> None:
+        """Stage a new outbox message for the Unit of Work to commit."""
+
+    async def fetch_due(self, *, now: datetime, limit: int) -> list[OutboxMessage]:
+        """Pending messages whose backoff has elapsed, oldest first."""
+
+    async def save(self, message: OutboxMessage) -> None:
+        """Persist the new state of a message the relay has handled."""
 
 
 class ProvisioningRepositoryPort(Protocol):

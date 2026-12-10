@@ -56,6 +56,13 @@ async def test_a_fresh_event_is_stored_with_one_commit(uow: FakeUnitOfWorkFactor
     assert result.created is True
     assert result.event.status == "received"
     assert await uow.repos.events.count() == 1
+    # The publication intent committed atomically with the event (B4 outbox).
+    assert len(uow.repos.outbox.items) == 1
+    outbox_message = uow.repos.outbox.items[0]
+    assert outbox_message.topic == "security.events.received"
+    assert outbox_message.partition_key == "guardduty"
+    assert outbox_message.payload["event_id"] == str(result.event.id)
+    assert outbox_message.status == "pending"
     assert len(uow.units) == 1
     assert uow.commit_count == 1
     assert uow.rollback_count == 0
@@ -74,6 +81,7 @@ async def test_a_duplicate_returns_the_existing_event_without_a_commit(
     assert second.event.title == "Console login without MFA"  # the stored copy wins
     assert uow.commit_count == commits_before
     assert await uow.repos.events.count() == 1
+    assert len(uow.repos.outbox.items) == 1  # no second publication intent
 
 
 async def test_the_same_external_id_from_another_source_is_a_new_event(

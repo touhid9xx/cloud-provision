@@ -86,10 +86,40 @@ class DependencyHealth:
         )
 
     async def outbox(self) -> ComponentHealth:
+        """Pending/dead counts from the outbox table; informational for readiness."""
+        started = time.perf_counter()
+        try:
+            async with asyncio.timeout(PROBE_TIMEOUT_SECONDS):
+                async with self._engine.connect() as connection:
+                    pending = (
+                        await connection.execute(
+                            text("SELECT count(*) FROM outbox_messages " "WHERE status = 'pending'")
+                        )
+                    ).scalar_one()
+                    dead = (
+                        await connection.execute(
+                            text("SELECT count(*) FROM outbox_messages WHERE status = 'dead'")
+                        )
+                    ).scalar_one()
+        except TimeoutError:
+            return ComponentHealth(
+                component="outbox",
+                status="degraded",
+                detail=f"timed out after {PROBE_TIMEOUT_SECONDS} s",
+                latency_ms=_elapsed_ms(started),
+            )
+        except Exception as exc:
+            return ComponentHealth(
+                component="outbox",
+                status="degraded",
+                detail=f"outbox: {type(exc).__name__}",
+                latency_ms=_elapsed_ms(started),
+            )
         return ComponentHealth(
             component="outbox",
-            status="disabled",
-            detail="outbox relay arrives in stage B4",
+            status="ok",
+            detail=f"{pending} pending, {dead} dead-lettered",
+            latency_ms=_elapsed_ms(started),
         )
 
     async def floci(self) -> ComponentHealth:

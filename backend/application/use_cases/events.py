@@ -17,8 +17,12 @@ from uuid import UUID
 from backend.application.ports import UnitOfWorkFactory
 from backend.domain.event import SecurityEvent, Severity
 from backend.domain.exceptions import ResourceNotFoundError, ValidationError
+from backend.domain.outbox import OutboxMessage
 
 MAX_LIST_LIMIT = 200
+
+#: Topic the relay publishes stored-event notifications to (B4).
+EVENT_RECEIVED_TOPIC = "security.events.received"
 
 
 @dataclass(frozen=True)
@@ -80,6 +84,10 @@ class IngestEvent:
             if existing is not None:
                 return IngestResult(event=existing, created=False)
             await uow.events.add(candidate)
+            # The notification is written in the SAME transaction (B4 outbox
+            # pattern): either both rows commit or neither does, so a stored
+            # event can never exist without its publication intent.
+            await uow.outbox.add(_received_message(candidate))
             await uow.commit()
         return IngestResult(event=candidate, created=True)
 
@@ -125,3 +133,19 @@ class ListEvents:
             )
             total = await uow.events.count(severity=severity, source=normalized_source)
         return EventPage(items=items, total=total, limit=limit, offset=offset)
+
+
+def _received_message(event: SecurityEvent) -> OutboxMessage:
+    """The publication intent for a freshly stored event, keyed by its source."""
+    return OutboxMessage.create(
+        topic=EVENT_RECEIVED_TOPIC,
+        partition_key=event.source,
+        payload={
+            "event_id": str(event.id),
+            "source": event.source,
+            "external_id": event.external_id,
+            "event_type": event.event_type,
+            "severity": event.severity,
+            "occurred_at": event.occurred_at.isoformat(),
+        },
+    )
