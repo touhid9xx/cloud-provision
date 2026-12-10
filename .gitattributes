@@ -1,0 +1,17 @@
+# One line ending everywhere, on every OS: checkout and commits use LF.
+* text=auto eol=lf
+
+# Explicitly binary so no tool ever tries to normalise them.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.tar binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.jar binary
