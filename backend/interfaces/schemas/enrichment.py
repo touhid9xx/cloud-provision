@@ -114,6 +114,14 @@ class AuditListResponse(BaseModel):
     offset: int
 
 
+class AdvisoryResponse(BaseModel):
+    """One LLM advisory suggestion for an event."""
+
+    event_id: UUID
+    model: str
+    suggestion: str
+
+
 class EnrichTriggerResponse(BaseModel):
     """Outcome of a manual enrichment trigger (idempotent)."""
 

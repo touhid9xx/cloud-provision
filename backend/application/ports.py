@@ -322,6 +322,22 @@ class TerraformExecutorPort(Protocol):
         """Execute the request and return the apply output."""
 
 
+class LlmAdapterPort(Protocol):
+    """Advisory LLM completion behind one method (B9).
+
+    Advisory means optional: callers treat ``AdvisoryUnavailableError`` as
+    "no suggestion today", never as a pipeline failure. Implementations:
+    OpenCode (real), Fake (deterministic tests), Disabled (raises).
+    """
+
+    @property
+    def model_name(self) -> str:
+        """The model identifier reported back to callers."""
+
+    async def complete(self, prompt: str, *, system: str | None = None) -> str:
+        """Return a completion for ``prompt`` or raise AdvisoryUnavailableError."""
+
+
 class TokenServicePort(Protocol):
     """Issues and decodes the portal's two token kinds.
 
@@ -420,3 +436,6 @@ class ContainerPort(Protocol):
 
     @property
     def terraform_executor(self) -> TerraformExecutorPort: ...
+
+    @property
+    def llm(self) -> LlmAdapterPort: ...

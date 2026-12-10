@@ -45,6 +45,9 @@ class DependencyHealth:
         kafka_bootstrap_servers: str,
         floci_endpoint: str,
         llm_adapter: str,
+        llm_base_url: str = "https://opencode.ai/inference/openai/v1",
+        llm_api_token: str | None = None,
+        llm_model: str = "",
     ) -> None:
         self._engine = engine
         self._redis_broker_url = redis_broker_url
@@ -52,6 +55,9 @@ class DependencyHealth:
         self._kafka_bootstrap_servers = kafka_bootstrap_servers
         self._floci_endpoint = floci_endpoint.rstrip("/")
         self._llm_adapter = llm_adapter
+        self._llm_base_url = llm_base_url.rstrip("/")
+        self._llm_api_token = llm_api_token
+        self._llm_model = llm_model
 
     async def db(self) -> ComponentHealth:
         return await self._guarded("db", self._query_db)
@@ -79,10 +85,42 @@ class DependencyHealth:
                 status="ok",
                 detail="LLM_ADAPTER=fake: deterministic stub, nothing to probe",
             )
+        return await self._probe_llm_upstream()
+
+    async def _probe_llm_upstream(self) -> ComponentHealth:
+        """Live probe: GET {base}/models; any HTTP answer proves reachability."""
+        started = time.perf_counter()
+        headers = {"Authorization": f"Bearer {self._llm_api_token}"} if self._llm_api_token else {}
+        try:
+            async with asyncio.timeout(PROBE_TIMEOUT_SECONDS):
+                async with httpx.AsyncClient(timeout=PROBE_TIMEOUT_SECONDS) as client:
+                    response = await client.get(f"{self._llm_base_url}/models", headers=headers)
+        except TimeoutError:
+            return ComponentHealth(
+                component="llm",
+                status="degraded",
+                detail=f"opencode: timed out after {PROBE_TIMEOUT_SECONDS} s",
+                latency_ms=_elapsed_ms(started),
+            )
+        except Exception as exc:
+            return ComponentHealth(
+                component="llm",
+                status="degraded",
+                detail=f"opencode: {type(exc).__name__}",
+                latency_ms=_elapsed_ms(started),
+            )
+        if response.status_code == 200:
+            return ComponentHealth(
+                component="llm",
+                status="ok",
+                detail=f"opencode: reachable (model {self._llm_model})",
+                latency_ms=_elapsed_ms(started),
+            )
         return ComponentHealth(
             component="llm",
-            status="ok",
-            detail="LLM_ADAPTER=opencode: configured (live probing starts with the adapter in stage B9)",
+            status="degraded",
+            detail=f"opencode: HTTP {response.status_code}",
+            latency_ms=_elapsed_ms(started),
         )
 
     async def outbox(self) -> ComponentHealth:

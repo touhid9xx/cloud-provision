@@ -16,6 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from backend.application.ports import (
     ContainerPort,
     HealthPort,
+    LlmAdapterPort,
     PasswordHasherPort,
     TerraformExecutorPort,
     TokenServicePort,
@@ -49,6 +50,10 @@ def get_health(request: Request) -> HealthPort:
 
 def get_password_hasher(request: Request) -> PasswordHasherPort:
     return get_container(request).password_hasher
+
+
+def get_llm_adapter(request: Request) -> LlmAdapterPort:
+    return get_container(request).llm
 
 
 def get_terraform_executor(request: Request) -> TerraformExecutorPort:

@@ -24,4 +24,7 @@ INGEST_LIMIT = "100 per 1 minute"
 #: Execution budget per address, mirroring ``RATE_LIMIT_PROVISIONING``.
 PROVISIONING_LIMIT = "5 per 1 minute"
 
+#: Advisory budget per address (LLM calls cost money and time).
+ADVISORY_LIMIT = "10 per 1 minute"
+
 limiter = Limiter(key_func=get_remote_address)

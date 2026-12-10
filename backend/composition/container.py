@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import (
 
 from backend.application.ports import (
     HealthPort,
+    LlmAdapterPort,
     PasswordHasherPort,
     TerraformExecutorPort,
     TokenServicePort,
@@ -28,6 +29,7 @@ from backend.application.ports import (
 from backend.core.config import Settings
 from backend.core.encryption import configure_encryption
 from backend.infrastructure.external.health_probes import DependencyHealth
+from backend.infrastructure.llm.adapters import build_llm_adapter as _build_adapter
 from backend.infrastructure.provisioning.terraform_executor import TerraformExecutor
 from backend.infrastructure.security.auth_service import Argon2PasswordHasher, JwtTokenService
 from backend.infrastructure.unit_of_work.sqlalchemy_unit_of_work import (
@@ -51,6 +53,7 @@ class Container:
     password_hasher: PasswordHasherPort
     token_service: TokenServicePort
     terraform_executor: TerraformExecutorPort
+    llm: LlmAdapterPort
 
 
 def build_security(settings: Settings) -> tuple[PasswordHasherPort, TokenServicePort]:
@@ -92,10 +95,24 @@ def build_container(settings: Settings) -> Container:
             kafka_bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS,
             floci_endpoint=settings.FLOCI_ENDPOINT,
             llm_adapter=settings.LLM_ADAPTER,
+            llm_base_url=settings.LLM_BASE_URL,
+            llm_api_token=settings.OPENCODE_API_TOKEN,
+            llm_model=settings.LLM_MODEL,
         ),
         password_hasher=password_hasher,
         token_service=token_service,
         terraform_executor=build_terraform_executor(settings),
+        llm=build_llm_adapter(settings),
+    )
+
+
+def build_llm_adapter(settings: Settings) -> LlmAdapterPort:
+    """The LLM adapter selected by settings (shared with the test container)."""
+    return _build_adapter(
+        adapter=settings.LLM_ADAPTER,
+        base_url=settings.LLM_BASE_URL,
+        api_token=settings.OPENCODE_API_TOKEN,
+        model=settings.LLM_MODEL,
     )
 
 

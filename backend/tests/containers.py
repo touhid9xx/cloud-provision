@@ -13,8 +13,13 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 from sqlalchemy.schema import CreateTable
 
-from backend.application.ports import HealthPort, TerraformExecutorPort
-from backend.composition.container import Container, build_security, build_terraform_executor
+from backend.application.ports import HealthPort, LlmAdapterPort, TerraformExecutorPort
+from backend.composition.container import (
+    Container,
+    build_llm_adapter,
+    build_security,
+    build_terraform_executor,
+)
 from backend.core.config import Settings
 from backend.core.encryption import configure_encryption
 from backend.infrastructure.external.health_probes import DependencyHealth
@@ -66,6 +71,7 @@ def build_test_container(
     *,
     health: HealthPort | None = None,
     terraform_executor: TerraformExecutorPort | None = None,
+    llm: LlmAdapterPort | None = None,
 ) -> Container:
     """A Container with the real Unit of Work over SQLite and either the given
     health probes or real probes pointed at unreachable dependencies."""
@@ -91,4 +97,5 @@ def build_test_container(
         password_hasher=hasher,
         token_service=tokens,
         terraform_executor=terraform_executor or build_terraform_executor(settings),
+        llm=llm or build_llm_adapter(settings),
     )

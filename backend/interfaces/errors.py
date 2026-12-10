@@ -24,6 +24,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ExceptionHandler
 
 from backend.domain.exceptions import (
+    AdvisoryUnavailableError,
     ComplianceError,
     CostCapExceededError,
     DomainError,
@@ -64,6 +65,7 @@ _DOMAIN_ERRORS: dict[type[DomainError], tuple[int, str]] = {
     TokenError: (status.HTTP_401_UNAUTHORIZED, "invalid_token"),
     ForbiddenError: (status.HTTP_403_FORBIDDEN, "forbidden"),
     InactiveUserError: (status.HTTP_403_FORBIDDEN, "inactive_user"),
+    AdvisoryUnavailableError: (status.HTTP_503_SERVICE_UNAVAILABLE, "advisory_unavailable"),
     EnrichmentError: (status.HTTP_500_INTERNAL_SERVER_ERROR, "enrichment_error"),
     TriageError: (status.HTTP_500_INTERNAL_SERVER_ERROR, "triage_error"),
     EscalationError: (status.HTTP_500_INTERNAL_SERVER_ERROR, "escalation_error"),

@@ -63,6 +63,10 @@ class ResourceNotFoundError(DomainError):
     """The addressed aggregate does not exist (or is not visible to the tenant)."""
 
 
+class AdvisoryUnavailableError(DomainError):
+    """The advisory LLM could not produce a suggestion (disabled or upstream failure)."""
+
+
 class EnrichmentError(DomainError):
     """An enrichment step failed for a reason the pipeline treats as terminal."""
 

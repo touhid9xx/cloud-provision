@@ -20,7 +20,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, status
 from starlette.responses import JSONResponse
 
-from backend.application.ports import UnitOfWorkFactory
+from backend.application.ports import LlmAdapterPort, UnitOfWorkFactory
+from backend.application.use_cases.advisory import GetAdvisorySuggestion
 from backend.application.use_cases.enrichment import EnrichEvent, GetEnrichment
 from backend.application.use_cases.events import GetEvent, IngestEvent, ListEvents
 from backend.core.config import Settings
@@ -28,12 +29,14 @@ from backend.domain.event import Severity
 from backend.domain.user import User
 from backend.interfaces.deps import (
     get_current_user,
+    get_llm_adapter,
     get_settings,
     get_uow_factory,
     require_roles,
 )
-from backend.interfaces.rate_limit import INGEST_LIMIT, limiter
+from backend.interfaces.rate_limit import ADVISORY_LIMIT, INGEST_LIMIT, limiter
 from backend.interfaces.schemas.enrichment import (
+    AdvisoryResponse,
     EnrichmentResponse,
     EnrichTriggerResponse,
     FindingResponse,
@@ -147,4 +150,26 @@ async def enrich_event_now(
         enrichment=EnrichmentResponse.from_domain(result.enrichment),
         finding=FindingResponse.from_domain(result.finding) if result.finding else None,
         created=result.created,
+    )
+
+
+@router.post(
+    "/events/{event_id}/advisory",
+    response_model=AdvisoryResponse,
+    summary="Ask the advisory LLM about this event (rate limited)",
+)
+@limiter.limit(ADVISORY_LIMIT)
+async def event_advisory(
+    event_id: UUID,
+    request: Request,
+    _user: User = Depends(get_current_user),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+    llm: LlmAdapterPort = Depends(get_llm_adapter),
+) -> AdvisoryResponse:
+    """``request`` is required by the rate limiter, which reads the caller's address."""
+    result = await GetAdvisorySuggestion(uow_factory=uow_factory, llm=llm).execute(
+        event_id=event_id
+    )
+    return AdvisoryResponse(
+        event_id=result.event_id, model=result.model, suggestion=result.suggestion
     )
