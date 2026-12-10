@@ -1,7 +1,10 @@
 "use client";
 
-import { CalendarDays, Mail, Server, Workflow } from "lucide-react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Activity, CalendarDays, Mail, Server } from "lucide-react";
 
+import { SeverityBadge } from "@/components/events/severity-badge";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -10,19 +13,36 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { listEvents, type SecurityEvent } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { describeApiError } from "@/lib/errors";
+import { formatDateTime } from "@/lib/format";
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const [recent, setRecent] = useState<SecurityEvent[] | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listEvents(5, 0)
+      .then((page) => {
+        if (cancelled) return;
+        setRecent(page.events);
+        setTotal(page.total);
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setError(describeApiError(caught));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (!user) {
     return null;
   }
-
-  const memberSince = new Intl.DateTimeFormat("en-GB", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(user.created_at));
 
   return (
     <div className="grid gap-6">
@@ -60,7 +80,7 @@ export default function DashboardPage() {
                 <CalendarDays className="size-3.5" />
                 Member since
               </span>
-              <span className="font-medium">{memberSince}</span>
+              <span className="font-medium">{formatDateTime(user.created_at)}</span>
             </p>
           </CardContent>
         </Card>
@@ -68,14 +88,57 @@ export default function DashboardPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Workflow className="size-4" />
-              Event pipeline
+              <Activity className="size-4" />
+              Recent events
             </CardTitle>
-            <CardDescription>Ingestion, enrichment and triage</CardDescription>
+            <CardDescription>
+              {total === null ? "Ingestion pipeline" : `${total} received in total`}
+            </CardDescription>
           </CardHeader>
-          <CardContent className="text-muted-foreground text-sm">
-            No events yet. The ingestion pipeline arrives in the next backend stage; captured
-            events will appear here with their findings and triage state.
+          <CardContent className="grid gap-3 text-sm">
+            {error ? (
+              <p role="alert" className="text-destructive">
+                {error}
+              </p>
+            ) : recent === null ? (
+              <p className="text-muted-foreground">Loading events…</p>
+            ) : recent.length === 0 ? (
+              <p className="text-muted-foreground">
+                No events received yet.{" "}
+                {user.role === "viewer" ? (
+                  "Ask an admin or operator to ingest one."
+                ) : (
+                  <Link
+                    href="/events/new"
+                    className="text-primary font-medium underline-offset-4 hover:underline"
+                  >
+                    Ingest the first one
+                  </Link>
+                )}
+              </p>
+            ) : (
+              <>
+                <ul className="grid gap-2.5">
+                  {recent.map((event) => (
+                    <li key={event.id} className="flex items-center justify-between gap-2">
+                      <Link
+                        href={`/events/${event.id}`}
+                        className="min-w-0 truncate font-medium underline-offset-4 hover:underline"
+                      >
+                        {event.title}
+                      </Link>
+                      <SeverityBadge severity={event.severity} />
+                    </li>
+                  ))}
+                </ul>
+                <Link
+                  href="/events"
+                  className="text-primary text-sm font-medium underline-offset-4 hover:underline"
+                >
+                  View all events
+                </Link>
+              </>
+            )}
           </CardContent>
         </Card>
 
@@ -88,8 +151,9 @@ export default function DashboardPage() {
             <CardDescription>Approvals and Terraform runs</CardDescription>
           </CardHeader>
           <CardContent className="text-muted-foreground text-sm">
-            Nothing has been requested yet. Approved changes will be provisioned through Terraform
-            against the local AWS emulator (Floci) in a later stage.
+            Nothing has been requested yet. The approval workflow and Terraform provisioning
+            against the local AWS emulator (Floci) arrive in later backend stages; requests will
+            appear here.
           </CardContent>
         </Card>
       </div>

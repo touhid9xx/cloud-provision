@@ -27,6 +27,41 @@ export interface TokenPair {
   expires_in: number;
 }
 
+export type Severity = "info" | "low" | "medium" | "high" | "critical";
+
+export interface SecurityEvent {
+  id: string;
+  tenant_id: string;
+  source: string;
+  external_id: string;
+  event_type: string;
+  severity: Severity;
+  title: string;
+  summary: string | null;
+  occurred_at: string;
+  received_at: string;
+  status: string;
+  payload: Record<string, unknown>;
+}
+
+export interface EventListPage {
+  events: SecurityEvent[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface IngestPayload {
+  source: string;
+  external_id: string;
+  event_type: string;
+  severity: Severity;
+  title: string;
+  summary?: string | null;
+  occurred_at: string;
+  payload: Record<string, unknown>;
+}
+
 /** An error in the backend's envelope shape: { error: { code, message, details? } }. */
 export class ApiError extends Error {
   readonly status: number;
@@ -141,10 +176,49 @@ export async function logoutUser(): Promise<void> {
   }
 }
 
+function bearerHeaders(): Record<string, string> {
+  const token = getAccessToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 export function fetchMe(accessToken?: string | null): Promise<User> {
   const token = accessToken ?? getAccessToken();
   return request<User>("/auth/me", {
     method: "GET",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
+}
+
+// --------------------------------------------------------------------------------------
+// Events and accounts (F2)
+// --------------------------------------------------------------------------------------
+
+export function listEvents(limit = 50, offset = 0): Promise<EventListPage> {
+  return request<EventListPage>(`/events?limit=${limit}&offset=${offset}`, {
+    method: "GET",
+    headers: bearerHeaders(),
+  });
+}
+
+export function getEvent(eventId: string): Promise<SecurityEvent> {
+  return request<SecurityEvent>(`/events/${eventId}`, {
+    method: "GET",
+    headers: bearerHeaders(),
+  });
+}
+
+export function ingestEvent(payload: IngestPayload): Promise<SecurityEvent> {
+  return request<SecurityEvent>("/events", {
+    method: "POST",
+    headers: bearerHeaders(),
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listUsers(): Promise<User[]> {
+  const page = await request<{ users: User[] }>("/auth/users", {
+    method: "GET",
+    headers: bearerHeaders(),
+  });
+  return page.users;
 }
