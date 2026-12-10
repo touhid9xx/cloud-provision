@@ -6,8 +6,14 @@ import httpx
 from fastapi import FastAPI
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from backend.composition.tracing import setup_tracing
+from backend.composition.tracing import _traces_endpoint, setup_tracing
 from backend.tests.conftest import make_settings
+
+
+def test_traces_endpoint_appends_signal_path_once() -> None:
+    assert _traces_endpoint("http://127.0.0.1:4318") == "http://127.0.0.1:4318/v1/traces"
+    assert _traces_endpoint("http://127.0.0.1:4318/") == "http://127.0.0.1:4318/v1/traces"
+    assert _traces_endpoint("http://127.0.0.1:4318/v1/traces") == "http://127.0.0.1:4318/v1/traces"
 
 
 def test_disabled_tracing_touches_nothing() -> None:

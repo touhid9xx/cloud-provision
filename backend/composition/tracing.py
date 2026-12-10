@@ -24,6 +24,18 @@ if TYPE_CHECKING:
     from opentelemetry.sdk.trace.export import SpanExporter
 
 
+def _traces_endpoint(base_url: str) -> str:
+    """OTLPSpanExporter's ``endpoint`` is the full signal URL, not a base.
+
+    The setting follows the OTEL convention (a base URL), so append the
+    signal path unless the operator already included it.
+    """
+    endpoint = base_url.rstrip("/")
+    if not endpoint.endswith("/v1/traces"):
+        endpoint = f"{endpoint}/v1/traces"
+    return endpoint
+
+
 def setup_tracing(
     app: FastAPI,
     settings: Settings,
@@ -36,7 +48,8 @@ def setup_tracing(
     provider = TracerProvider(resource=Resource({"service.name": settings.OTEL_SERVICE_NAME}))
     provider.add_span_processor(
         SimpleSpanProcessor(
-            exporter or OTLPSpanExporter(endpoint=settings.OTEL_EXPORTER_OTLP_ENDPOINT)
+            exporter
+            or OTLPSpanExporter(endpoint=_traces_endpoint(settings.OTEL_EXPORTER_OTLP_ENDPOINT))
         )
     )
     trace.set_tracer_provider(provider)
