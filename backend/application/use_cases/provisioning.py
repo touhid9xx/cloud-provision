@@ -9,18 +9,20 @@ re-deciding to the same outcome is an idempotent no-op.
 
 from __future__ import annotations
 
+import asyncio
 import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
-from backend.application.ports import UnitOfWorkFactory
+from backend.application.ports import TerraformExecutorPort, UnitOfWorkFactory
 from backend.application.use_cases.events import MAX_LIST_LIMIT, MAX_SEARCH_LENGTH
 from backend.domain.audit import AuditEntry
 from backend.domain.exceptions import (
     CostCapExceededError,
     ResourceNotFoundError,
+    TerraformExecutionError,
     UnsupportedResourceTypeError,
     ValidationError,
 )
@@ -162,6 +164,100 @@ class ListProvisioningRequests:
             )
             total = await uow.provisioning.count_by_status(status=status, q=normalized_q)
         return ProvisioningPage(items=items, total=total, limit=limit, offset=offset, status=status)
+
+
+#: One execution at a time (mirrors PROVISIONING_MAX_CONCURRENT=1): terraform
+#: runs are heavy, and the executor workdirs are per-run scratch space.
+_EXECUTION_LOCK = asyncio.Lock()
+
+
+class ExecuteProvisioningRequest:
+    """Run an approved request through the Terraform executor, end state audited.
+
+    The status writes bracket the (slow, external) executor calls in their
+    own short transactions; the executor itself runs with NO transaction
+    open. Outcomes are recorded, not raised: a failed run returns the
+    ``failed`` request with its reason, so operators see it in the UI.
+    Re-executing a finished request is an idempotent no-op.
+    """
+
+    def __init__(self, *, uow_factory: UnitOfWorkFactory, executor: TerraformExecutorPort) -> None:
+        self.uow_factory = uow_factory
+        self.executor = executor
+
+    async def execute(self, *, request_id: UUID, actor_id: UUID) -> ProvisioningRequest:
+        async with _EXECUTION_LOCK:
+            async with self.uow_factory() as uow:
+                request = await uow.provisioning.by_id(request_id)
+                if request is None:
+                    raise ResourceNotFoundError(
+                        f"Provisioning request {request_id} does not exist."
+                    )
+                if request.status in ("executed", "failed"):
+                    return request
+                starting = request.start_execution()
+                await uow.provisioning.update(starting)
+                await uow.audit.add(
+                    AuditEntry.create(
+                        actor_id=actor_id,
+                        action="provisioning.executing",
+                        subject_type="provisioning_request",
+                        subject_id=request.id,
+                    )
+                )
+                await uow.commit()
+            try:
+                await self.executor.plan(starting)
+                output = await self.executor.apply(starting)
+            except TerraformExecutionError as exc:
+                reason = str(exc)
+                return await self._finish(
+                    request_id,
+                    actor_id=actor_id,
+                    success=False,
+                    output=None,
+                    reason=reason,
+                    action="provisioning.failed",
+                    details={"error": reason[:512]},
+                )
+            return await self._finish(
+                request_id,
+                actor_id=actor_id,
+                success=True,
+                output=output,
+                reason=None,
+                action="provisioning.executed",
+                details={"output_tail": output[-512:]},
+            )
+
+    async def _finish(
+        self,
+        request_id: UUID,
+        *,
+        actor_id: UUID,
+        success: bool,
+        output: str | None,
+        reason: str | None,
+        action: str,
+        details: Mapping[str, object],
+    ) -> ProvisioningRequest:
+        async with self.uow_factory() as uow:
+            current = await uow.provisioning.by_id(request_id)
+            if current is None:  # deleted mid-flight; nothing sensible to record into
+                raise ResourceNotFoundError(f"Provisioning request {request_id} does not exist.")
+            finished = current.complete_execution(success=success, output=output, reason=reason)
+            await uow.provisioning.update(finished)
+            await uow.audit.add(
+                AuditEntry.create(
+                    actor_id=actor_id,
+                    action=action,
+                    subject_type="provisioning_request",
+                    subject_id=current.id,
+                    details=dict(details),
+                )
+            )
+            await uow.commit()
+        return finished
 
 
 class GetProvisioningRequest:

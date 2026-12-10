@@ -5,20 +5,25 @@
 * ``GET /provisioning/requests`` - requests in one status, newest first.
 * ``GET /provisioning/requests/{request_id}`` - one request.
 * ``POST /provisioning/requests/{request_id}/decide`` - approve/reject
-  (admin only, audited). Execution is a later stage; ``approved`` is the
-  hand-off state.
+  (admin only, audited).
+* ``POST /provisioning/requests/{request_id}/execute`` - run Terraform for
+  an approved request (admin only, rate limited, audited outcome).
 """
 
-from __future__ import annotations
+# Deliberately no ``from __future__ import annotations`` in this module: the
+# rate limiter wraps ``execute_request`` with functools.wraps, and FastAPI
+# then resolves string annotations against the *wrapper's* globals (slowapi's
+# module) - see routes_auth.py for the full explanation.
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 
-from backend.application.ports import UnitOfWorkFactory
+from backend.application.ports import TerraformExecutorPort, UnitOfWorkFactory
 from backend.application.use_cases.provisioning import (
     CreateProvisioningRequest,
     DecideProvisioningRequest,
+    ExecuteProvisioningRequest,
     GetProvisioningRequest,
     ListProvisioningRequests,
 )
@@ -28,9 +33,11 @@ from backend.domain.user import User
 from backend.interfaces.deps import (
     get_current_user,
     get_settings,
+    get_terraform_executor,
     get_uow_factory,
     require_roles,
 )
+from backend.interfaces.rate_limit import PROVISIONING_LIMIT, limiter
 from backend.interfaces.schemas.provisioning import (
     CreateProvisioningRequestRequest,
     DecideRequest,
@@ -124,3 +131,23 @@ async def decide_request(
         request_id=request_id, decision=payload.decision, actor_id=user.id
     )
     return ProvisioningRequestResponse.from_domain(decided)
+
+
+@router.post(
+    "/provisioning/requests/{request_id}/execute",
+    response_model=ProvisioningRequestResponse,
+    summary="Execute an approved request via Terraform (admin, audited)",
+)
+@limiter.limit(PROVISIONING_LIMIT)
+async def execute_request(
+    request_id: UUID,
+    request: Request,
+    user: User = Depends(_decider_required),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+    executor: TerraformExecutorPort = Depends(get_terraform_executor),
+) -> ProvisioningRequestResponse:
+    """``request`` is required by the rate limiter, which reads the caller's address."""
+    executed = await ExecuteProvisioningRequest(uow_factory=uow_factory, executor=executor).execute(
+        request_id=request_id, actor_id=user.id
+    )
+    return ProvisioningRequestResponse.from_domain(executed)

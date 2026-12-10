@@ -11,17 +11,29 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
 from backend.domain.exceptions import ValidationError
 
-RequestStatus = Literal["pending_approval", "approved", "rejected"]
+RequestStatus = Literal[
+    "pending_approval", "approved", "rejected", "executing", "executed", "failed"
+]
 
-#: Every status a provisioning request may hold in the intake stages.
-REQUEST_STATUSES: tuple[RequestStatus, ...] = ("pending_approval", "approved", "rejected")
+#: Every status a provisioning request may hold, in lifecycle order.
+REQUEST_STATUSES: tuple[RequestStatus, ...] = (
+    "pending_approval",
+    "approved",
+    "rejected",
+    "executing",
+    "executed",
+    "failed",
+)
+
+MAX_OUTPUT_LENGTH = 4096
+MAX_FAILURE_REASON_LENGTH = 1024
 
 _REGION_PATTERN = re.compile(r"^[a-z]{2}-[a-z]+-\d$")
 _NAME_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
@@ -45,6 +57,10 @@ class ProvisioningRequest:
     created_at: datetime
     decided_by: UUID | None
     decided_at: datetime | None
+    execution_started_at: datetime | None = None
+    execution_finished_at: datetime | None = None
+    execution_output: str | None = None
+    failure_reason: str | None = None
 
     @classmethod
     def create(
@@ -120,4 +136,49 @@ class ProvisioningRequest:
             created_at=self.created_at,
             decided_by=actor_id,
             decided_at=now if now is not None else datetime.now(UTC),
+        )
+
+    def start_execution(self, *, now: datetime | None = None) -> ProvisioningRequest:
+        """Return the request as ``executing``; only approved requests may start."""
+        if self.status != "approved":
+            raise ValidationError(
+                f"Request in status {self.status} cannot start execution; it must be approved.",
+                details={"from_status": self.status, "to_status": "executing"},
+            )
+        return replace(
+            self,
+            status="executing",
+            execution_started_at=now if now is not None else datetime.now(UTC),
+        )
+
+    def complete_execution(
+        self,
+        *,
+        success: bool,
+        output: str | None = None,
+        reason: str | None = None,
+        now: datetime | None = None,
+    ) -> ProvisioningRequest:
+        """Return the finished request: ``executed`` on success, ``failed`` otherwise."""
+        if self.status != "executing":
+            raise ValidationError(
+                f"Request in status {self.status} cannot complete execution; "
+                "it must be executing.",
+                details={"from_status": self.status},
+            )
+        moment = now if now is not None else datetime.now(UTC)
+        if success:
+            return replace(
+                self,
+                status="executed",
+                execution_finished_at=moment,
+                execution_output=(output or "")[-MAX_OUTPUT_LENGTH:] or None,
+                failure_reason=None,
+            )
+        return replace(
+            self,
+            status="failed",
+            execution_finished_at=moment,
+            execution_output=(output or "")[-MAX_OUTPUT_LENGTH:] or None,
+            failure_reason=(reason or "execution failed")[:MAX_FAILURE_REASON_LENGTH],
         )

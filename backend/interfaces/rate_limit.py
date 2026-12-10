@@ -21,4 +21,7 @@ LOGIN_LIMIT = "5 per 1 minute"
 #: Ingestion budget per address, mirroring ``RATE_LIMIT_INGEST`` in Settings.
 INGEST_LIMIT = "100 per 1 minute"
 
+#: Execution budget per address, mirroring ``RATE_LIMIT_PROVISIONING``.
+PROVISIONING_LIMIT = "5 per 1 minute"
+
 limiter = Limiter(key_func=get_remote_address)

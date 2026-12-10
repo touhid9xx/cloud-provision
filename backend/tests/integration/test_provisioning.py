@@ -10,9 +10,36 @@ import pytest
 
 from backend.composition.app_factory import create_app
 from backend.core.config import Settings
+from backend.domain.exceptions import TerraformExecutionError
+from backend.domain.provisioning import ProvisioningRequest
 from backend.interfaces.rate_limit import limiter
 from backend.tests.containers import build_test_container
 from backend.tests.fakes import FakeHealth
+
+
+class FakeExecutor:
+    """TerraformExecutorPort double shared by the execution tests."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.fail = False
+
+    def reset(self) -> None:
+        self.calls.clear()
+        self.fail = False
+
+    async def plan(self, request: ProvisioningRequest) -> str:
+        self.calls.append("plan")
+        return "plan ok"
+
+    async def apply(self, request: ProvisioningRequest) -> str:
+        self.calls.append("apply")
+        if self.fail:
+            raise TerraformExecutionError("boom-fake")
+        return "apply ok"
+
+
+FAKE_EXECUTOR = FakeExecutor()
 
 API = "/api/v1"
 PASSWORD = "Correct-Horse-9!"
@@ -41,11 +68,17 @@ RISKY_EVENT: dict[str, object] = {
 @pytest.fixture(autouse=True)
 def reset_rate_limits() -> None:
     limiter.reset()
+    FAKE_EXECUTOR.reset()
 
 
 @pytest.fixture
 async def client(settings: Settings) -> AsyncIterator[httpx.AsyncClient]:
-    app = create_app(settings, container=build_test_container(settings, health=FakeHealth()))
+    app = create_app(
+        settings,
+        container=build_test_container(
+            settings, health=FakeHealth(), terraform_executor=FAKE_EXECUTOR
+        ),
+    )
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as http:
         yield http
@@ -198,6 +231,67 @@ async def test_request_search_and_finding_scoped_escalations(client: httpx.Async
     assert scoped.json()["total"] == 1
     assert scoped.json()["escalations"][0]["finding_id"] == finding_id
     assert unscoped.json()["total"] == 0
+
+
+async def _approved_request(client: httpx.AsyncClient, admin: dict[str, str]) -> str:
+    created = await client.post(f"{API}/provisioning/requests", json=REQUEST_BODY, headers=admin)
+    assert created.status_code == 201, created.text
+    request_id = str(created.json()["id"])
+    approved = await client.post(
+        f"{API}/provisioning/requests/{request_id}/decide",
+        json={"decision": "approved"},
+        headers=admin,
+    )
+    assert approved.status_code == 200, approved.text
+    return request_id
+
+
+async def test_execution_success_and_idempotence(client: httpx.AsyncClient) -> None:
+    admin = await tokens_for(client, ADMIN_EMAIL)
+    request_id = await _approved_request(client, admin)
+
+    executed = await client.post(f"{API}/provisioning/requests/{request_id}/execute", headers=admin)
+    again = await client.post(f"{API}/provisioning/requests/{request_id}/execute", headers=admin)
+
+    assert executed.status_code == 200
+    assert executed.json()["status"] == "executed"
+    assert executed.json()["execution_output"] == "apply ok"
+    assert again.json()["status"] == "executed"
+    assert FAKE_EXECUTOR.calls == ["plan", "apply"]
+
+
+async def test_execution_failure_is_recorded(client: httpx.AsyncClient) -> None:
+    admin = await tokens_for(client, ADMIN_EMAIL)
+    request_id = await _approved_request(client, admin)
+    FAKE_EXECUTOR.fail = True
+
+    executed = await client.post(f"{API}/provisioning/requests/{request_id}/execute", headers=admin)
+
+    assert executed.status_code == 200
+    assert executed.json()["status"] == "failed"
+    assert "boom-fake" in executed.json()["failure_reason"]
+
+
+async def test_pending_and_viewer_cannot_execute(client: httpx.AsyncClient) -> None:
+    admin = await tokens_for(client, ADMIN_EMAIL)
+    viewer = await tokens_for(client, VIEWER_EMAIL)
+    created = await client.post(f"{API}/provisioning/requests", json=REQUEST_BODY, headers=viewer)
+    request_id = str(created.json()["id"])
+
+    pending = await client.post(f"{API}/provisioning/requests/{request_id}/execute", headers=admin)
+    await client.post(
+        f"{API}/provisioning/requests/{request_id}/decide",
+        json={"decision": "approved"},
+        headers=admin,
+    )
+    viewer_execute = await client.post(
+        f"{API}/provisioning/requests/{request_id}/execute", headers=viewer
+    )
+
+    assert pending.status_code == 422
+    assert pending.json()["error"]["code"] == "validation_error"
+    assert viewer_execute.status_code == 403
+    assert FAKE_EXECUTOR.calls == []
 
 
 async def test_missing_objects_are_not_found(client: httpx.AsyncClient) -> None:

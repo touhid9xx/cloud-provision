@@ -46,6 +46,10 @@ class ProvisioningRequestResponse(BaseModel):
     created_at: datetime
     decided_by: UUID | None
     decided_at: datetime | None
+    execution_started_at: datetime | None
+    execution_finished_at: datetime | None
+    execution_output: str | None
+    failure_reason: str | None
 
     @classmethod
     def from_domain(cls, request: ProvisioningRequest) -> ProvisioningRequestResponse:
@@ -62,6 +66,10 @@ class ProvisioningRequestResponse(BaseModel):
             created_at=request.created_at,
             decided_by=request.decided_by,
             decided_at=request.decided_at,
+            execution_started_at=request.execution_started_at,
+            execution_finished_at=request.execution_finished_at,
+            execution_output=request.execution_output,
+            failure_reason=request.failure_reason,
         )
 
 

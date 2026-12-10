@@ -15,11 +15,13 @@ from backend.application.use_cases.events import IngestEvent
 from backend.application.use_cases.provisioning import (
     CreateProvisioningRequest,
     DecideProvisioningRequest,
+    ExecuteProvisioningRequest,
 )
 from backend.domain.escalation import Escalation
 from backend.domain.exceptions import (
     CostCapExceededError,
     ResourceNotFoundError,
+    TerraformExecutionError,
     UnsupportedResourceTypeError,
     ValidationError,
 )
@@ -223,6 +225,86 @@ async def test_request_search_and_finding_scoped_escalations(
 
     assert scoped.total == 1
     assert unscoped.total == 0
+
+
+class FakeExecutor:
+    """TerraformExecutorPort double: records calls, optionally fails."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.fail = False
+
+    async def plan(self, request: ProvisioningRequest) -> str:
+        self.calls.append("plan")
+        return "plan ok"
+
+    async def apply(self, request: ProvisioningRequest) -> str:
+        self.calls.append("apply")
+        if self.fail:
+            raise TerraformExecutionError("boom-fake")
+        return "apply ok"
+
+
+async def approved_request(uow: FakeUnitOfWorkFactory) -> ProvisioningRequest:
+    created = await make_create(uow).execute(**request_kwargs())
+    return await DecideProvisioningRequest(uow_factory=_factory(uow)).execute(
+        request_id=created.id, decision="approved", actor_id=ACTOR
+    )
+
+
+async def test_execution_success_records_output_and_audit(uow: FakeUnitOfWorkFactory) -> None:
+    approved = await approved_request(uow)
+    executor = FakeExecutor()
+
+    finished = await ExecuteProvisioningRequest(
+        uow_factory=_factory(uow), executor=executor
+    ).execute(request_id=approved.id, actor_id=ACTOR)
+
+    assert finished.status == "executed"
+    assert finished.execution_output == "apply ok"
+    assert finished.execution_started_at is not None
+    assert finished.execution_finished_at is not None
+    assert executor.calls == ["plan", "apply"]
+    actions = [entry.action for entry in uow.repos.audit.items]
+    assert "provisioning.executing" in actions
+    assert "provisioning.executed" in actions
+
+
+async def test_execution_failure_is_recorded_not_raised(uow: FakeUnitOfWorkFactory) -> None:
+    approved = await approved_request(uow)
+    executor = FakeExecutor()
+    executor.fail = True
+
+    finished = await ExecuteProvisioningRequest(
+        uow_factory=_factory(uow), executor=executor
+    ).execute(request_id=approved.id, actor_id=ACTOR)
+
+    assert finished.status == "failed"
+    assert finished.failure_reason is not None
+    assert "boom-fake" in finished.failure_reason
+    assert uow.repos.audit.items[-1].action == "provisioning.failed"
+
+
+async def test_executing_a_pending_request_is_refused(uow: FakeUnitOfWorkFactory) -> None:
+    created = await make_create(uow).execute(**request_kwargs())
+
+    with pytest.raises(ValidationError):
+        await ExecuteProvisioningRequest(
+            uow_factory=_factory(uow), executor=FakeExecutor()
+        ).execute(request_id=created.id, actor_id=ACTOR)
+
+
+async def test_finished_requests_are_not_executed_twice(uow: FakeUnitOfWorkFactory) -> None:
+    approved = await approved_request(uow)
+    executor = FakeExecutor()
+    run = ExecuteProvisioningRequest(uow_factory=_factory(uow), executor=executor)
+    await run.execute(request_id=approved.id, actor_id=ACTOR)
+    calls_before = list(executor.calls)
+
+    again = await run.execute(request_id=approved.id, actor_id=ACTOR)
+
+    assert again.status == "executed"
+    assert executor.calls == calls_before
 
 
 async def test_escalating_a_missing_finding_is_not_found(uow: FakeUnitOfWorkFactory) -> None:

@@ -305,6 +305,23 @@ class PasswordHasherPort(Protocol):
         """
 
 
+class TerraformExecutorPort(Protocol):
+    """Runs Terraform for one approved provisioning request.
+
+    Implementations live in infrastructure and shell out to the terraform
+    binary; the application only sees plan/apply outcomes. ``plan`` is a
+    dry run; ``apply`` performs the change. Both raise the domain
+    ``TerraformExecutionError`` on failure (missing binary, unsupported
+    module, non-zero exit, timeout).
+    """
+
+    async def plan(self, request: ProvisioningRequest) -> str:
+        """Dry-run the request and return the plan output."""
+
+    async def apply(self, request: ProvisioningRequest) -> str:
+        """Execute the request and return the apply output."""
+
+
 class TokenServicePort(Protocol):
     """Issues and decodes the portal's two token kinds.
 
@@ -400,3 +417,6 @@ class ContainerPort(Protocol):
 
     @property
     def token_service(self) -> TokenServicePort: ...
+
+    @property
+    def terraform_executor(self) -> TerraformExecutorPort: ...

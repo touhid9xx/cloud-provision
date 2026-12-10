@@ -82,6 +82,10 @@ class SqlAlchemyProvisioningRepository:
         model.status = request.status
         model.decided_by = request.decided_by
         model.decided_at = request.decided_at
+        model.execution_started_at = request.execution_started_at
+        model.execution_finished_at = request.execution_finished_at
+        model.execution_output = request.execution_output
+        model.failure_reason = request.failure_reason
         await self._session.flush()
 
 
@@ -98,6 +102,10 @@ def _to_model(request: ProvisioningRequest) -> ProvisioningRequestModel:
         created_at=request.created_at,
         decided_by=request.decided_by,
         decided_at=request.decided_at,
+        execution_started_at=request.execution_started_at,
+        execution_finished_at=request.execution_finished_at,
+        execution_output=request.execution_output,
+        failure_reason=request.failure_reason,
     )
 
 
@@ -116,6 +124,10 @@ def _to_domain(model: ProvisioningRequestModel) -> ProvisioningRequest:
         created_at=_aware(model.created_at),
         decided_by=model.decided_by,
         decided_at=_aware_or_none(model.decided_at),
+        execution_started_at=_aware_or_none(model.execution_started_at),
+        execution_finished_at=_aware_or_none(model.execution_finished_at),
+        execution_output=model.execution_output,
+        failure_reason=model.failure_reason,
     )
 
 

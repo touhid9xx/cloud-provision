@@ -21,12 +21,14 @@ from sqlalchemy.ext.asyncio import (
 from backend.application.ports import (
     HealthPort,
     PasswordHasherPort,
+    TerraformExecutorPort,
     TokenServicePort,
     UnitOfWorkFactory,
 )
 from backend.core.config import Settings
 from backend.core.encryption import configure_encryption
 from backend.infrastructure.external.health_probes import DependencyHealth
+from backend.infrastructure.provisioning.terraform_executor import TerraformExecutor
 from backend.infrastructure.security.auth_service import Argon2PasswordHasher, JwtTokenService
 from backend.infrastructure.unit_of_work.sqlalchemy_unit_of_work import (
     SqlAlchemyUnitOfWorkFactory,
@@ -48,6 +50,7 @@ class Container:
     health: HealthPort
     password_hasher: PasswordHasherPort
     token_service: TokenServicePort
+    terraform_executor: TerraformExecutorPort
 
 
 def build_security(settings: Settings) -> tuple[PasswordHasherPort, TokenServicePort]:
@@ -92,6 +95,16 @@ def build_container(settings: Settings) -> Container:
         ),
         password_hasher=password_hasher,
         token_service=token_service,
+        terraform_executor=build_terraform_executor(settings),
+    )
+
+
+def build_terraform_executor(settings: Settings) -> TerraformExecutor:
+    """The Terraform adapter, built from settings (shared with the test container)."""
+    return TerraformExecutor(
+        binary=settings.TERRAFORM_BINARY,
+        floci_endpoint=settings.FLOCI_ENDPOINT,
+        timeout_seconds=settings.PROVISIONING_TERRAFORM_TIMEOUT_SECONDS,
     )
 
 

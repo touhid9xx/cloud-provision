@@ -150,6 +150,7 @@ class Settings(BaseSettings):
     PROVISIONING_MAX_CONCURRENT: int = Field(default=1, ge=1)
     PROVISIONING_TERRAFORM_TIMEOUT_SECONDS: int = Field(default=1800, ge=1)
     PROVISIONING_APPROVED_MODULES: str = "vpc,eks,msk,elasticache,iam,kms,s3"
+    TERRAFORM_BINARY: str = "terraform"
 
     INFRACOST_API_KEY: str | None = None
 

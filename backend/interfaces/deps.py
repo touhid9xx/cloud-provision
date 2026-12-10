@@ -17,6 +17,7 @@ from backend.application.ports import (
     ContainerPort,
     HealthPort,
     PasswordHasherPort,
+    TerraformExecutorPort,
     TokenServicePort,
     UnitOfWorkFactory,
 )
@@ -48,6 +49,10 @@ def get_health(request: Request) -> HealthPort:
 
 def get_password_hasher(request: Request) -> PasswordHasherPort:
     return get_container(request).password_hasher
+
+
+def get_terraform_executor(request: Request) -> TerraformExecutorPort:
+    return get_container(request).terraform_executor
 
 
 def get_token_service(request: Request) -> TokenServicePort:
