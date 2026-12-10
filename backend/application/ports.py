@@ -15,7 +15,9 @@ from types import TracebackType
 from typing import Literal, Protocol
 from uuid import UUID
 
+from backend.domain.enrichment import Enrichment
 from backend.domain.event import SecurityEvent, Severity
+from backend.domain.finding import Finding, FindingStatus
 from backend.domain.outbox import OutboxMessage
 from backend.domain.user import Role, User
 
@@ -43,6 +45,9 @@ class EventRepositoryPort(Protocol):
     ) -> SecurityEvent | None:
         """The already-stored event for a dedup key, or ``None``."""
 
+    async def update(self, event: SecurityEvent) -> None:
+        """Persist the current state of an event that already exists."""
+
     async def list_recent(
         self,
         *,
@@ -69,11 +74,34 @@ class EventRepositoryPort(Protocol):
 
 
 class FindingRepositoryPort(Protocol):
-    """Persistence contract for findings."""
+    """Persistence contract for findings (potential incidents)."""
+
+    async def add(self, finding: Finding) -> None:
+        """Stage a new finding for the Unit of Work to commit."""
+
+    async def by_id(self, finding_id: UUID) -> Finding | None:
+        """The finding with this id, or ``None``."""
+
+    async def by_event(self, event_id: UUID) -> Finding | None:
+        """The finding derived from one event, or ``None`` when none was warranted."""
+
+    async def list_by_status(
+        self, *, status: FindingStatus, limit: int, offset: int
+    ) -> list[Finding]:
+        """Findings in one status, newest first."""
+
+    async def count_by_status(self, *, status: FindingStatus) -> int:
+        """How many findings hold a status."""
 
 
 class EnrichmentRepositoryPort(Protocol):
-    """Persistence contract for enrichment results."""
+    """Persistence contract for enrichment results (one per event)."""
+
+    async def add(self, enrichment: Enrichment) -> None:
+        """Stage a new enrichment for the Unit of Work to commit."""
+
+    async def by_event(self, event_id: UUID) -> Enrichment | None:
+        """The enrichment stored for an event, or ``None`` if not enriched yet."""
 
 
 class TriageRepositoryPort(Protocol):

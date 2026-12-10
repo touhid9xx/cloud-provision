@@ -9,8 +9,10 @@ from typing import Any
 from uuid import UUID
 
 from backend.application.ports import ComponentHealth, HealthStatus
+from backend.domain.enrichment import Enrichment
 from backend.domain.event import SecurityEvent, Severity
 from backend.domain.exceptions import ResourceNotFoundError
+from backend.domain.finding import Finding, FindingStatus
 from backend.domain.outbox import OutboxMessage
 from backend.domain.user import User
 
@@ -95,6 +97,13 @@ class FakeEventRepository:
         key = (tenant_id, source, external_id)
         return next((event for event in self.items if event.dedup_key() == key), None)
 
+    async def update(self, event: SecurityEvent) -> None:
+        for index, stored in enumerate(self.items):
+            if stored.id == event.id:
+                self.items[index] = event
+                return
+        raise ResourceNotFoundError(f"Event {event.id} does not exist.")
+
     async def list_recent(
         self,
         *,
@@ -161,6 +170,45 @@ class FakeOutboxRepository:
         raise ResourceNotFoundError(f"Outbox message {message.id} does not exist.")
 
 
+class FakeEnrichmentRepository:
+    """In-memory EnrichmentRepositoryPort (one row per event)."""
+
+    def __init__(self) -> None:
+        self.items: list[Enrichment] = []
+
+    async def add(self, enrichment: Enrichment) -> None:
+        self.items.append(enrichment)
+
+    async def by_event(self, event_id: UUID) -> Enrichment | None:
+        return next((item for item in self.items if item.event_id == event_id), None)
+
+
+class FakeFindingRepository:
+    """In-memory FindingRepositoryPort."""
+
+    def __init__(self) -> None:
+        self.items: list[Finding] = []
+
+    async def add(self, finding: Finding) -> None:
+        self.items.append(finding)
+
+    async def by_id(self, finding_id: UUID) -> Finding | None:
+        return next((item for item in self.items if item.id == finding_id), None)
+
+    async def by_event(self, event_id: UUID) -> Finding | None:
+        return next((item for item in self.items if item.event_id == event_id), None)
+
+    async def list_by_status(
+        self, *, status: FindingStatus, limit: int, offset: int
+    ) -> list[Finding]:
+        matching = [item for item in self.items if item.status == status]
+        matching.sort(key=lambda item: item.created_at, reverse=True)
+        return matching[offset : offset + limit]
+
+    async def count_by_status(self, *, status: FindingStatus) -> int:
+        return sum(1 for item in self.items if item.status == status)
+
+
 class FakeRepos:
     """The repository instances every unit from one factory hands out.
 
@@ -170,8 +218,8 @@ class FakeRepos:
 
     def __init__(self) -> None:
         self.events = FakeEventRepository()
-        self.findings = FakeRepository()
-        self.enrichments = FakeRepository()
+        self.findings = FakeFindingRepository()
+        self.enrichments = FakeEnrichmentRepository()
         self.triage = FakeRepository()
         self.escalations = FakeRepository()
         self.audit = FakeRepository()

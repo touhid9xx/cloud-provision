@@ -15,7 +15,14 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
-from backend.domain.event import SEVERITIES, EventStatus, SecurityEvent, Severity
+from backend.domain.event import (
+    EVENT_STATUSES,
+    SEVERITIES,
+    EventStatus,
+    SecurityEvent,
+    Severity,
+)
+from backend.domain.exceptions import ResourceNotFoundError
 from backend.infrastructure.models.event import EventModel
 
 
@@ -44,6 +51,13 @@ class SqlAlchemyEventRepository:
         )
         model = result.scalar_one_or_none()
         return _to_domain(model) if model is not None else None
+
+    async def update(self, event: SecurityEvent) -> None:
+        model = await self._session.get(EventModel, event.id)
+        if model is None:
+            raise ResourceNotFoundError(f"Event {event.id} does not exist.")
+        model.status = event.status
+        await self._session.flush()
 
     async def list_recent(
         self,
@@ -119,7 +133,7 @@ def _to_model(event: SecurityEvent) -> EventModel:
 def _to_domain(model: EventModel) -> SecurityEvent:
     if model.severity not in SEVERITIES:
         raise RuntimeError(f"Event row holds {model.severity!r}, which is not a severity.")
-    if model.status != "received":
+    if model.status not in EVENT_STATUSES:
         raise RuntimeError(f"Event row holds {model.status!r}, which is not a known status.")
     return SecurityEvent(
         id=model.id,

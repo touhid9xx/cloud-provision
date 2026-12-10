@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from starlette.responses import JSONResponse
 
 from backend.application.ports import UnitOfWorkFactory
+from backend.application.use_cases.enrichment import EnrichEvent, GetEnrichment
 from backend.application.use_cases.events import GetEvent, IngestEvent, ListEvents
 from backend.core.config import Settings
 from backend.domain.event import Severity
@@ -32,6 +33,11 @@ from backend.interfaces.deps import (
     require_roles,
 )
 from backend.interfaces.rate_limit import INGEST_LIMIT, limiter
+from backend.interfaces.schemas.enrichment import (
+    EnrichmentResponse,
+    EnrichTriggerResponse,
+    FindingResponse,
+)
 from backend.interfaces.schemas.events import (
     EventListResponse,
     EventResponse,
@@ -106,3 +112,39 @@ async def get_event(
 ) -> EventResponse:
     event = await GetEvent(uow_factory=uow_factory).execute(event_id=event_id)
     return EventResponse.from_domain(event)
+
+
+@router.get(
+    "/events/{event_id}/enrichment",
+    response_model=EnrichTriggerResponse,
+    summary="The event's enrichment and finding",
+)
+async def get_event_enrichment(
+    event_id: UUID,
+    _user: User = Depends(get_current_user),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+) -> EnrichTriggerResponse:
+    enrichment, finding = await GetEnrichment(uow_factory=uow_factory).execute(event_id=event_id)
+    return EnrichTriggerResponse(
+        enrichment=EnrichmentResponse.from_domain(enrichment),
+        finding=FindingResponse.from_domain(finding) if finding is not None else None,
+        created=False,
+    )
+
+
+@router.post(
+    "/events/{event_id}/enrich",
+    response_model=EnrichTriggerResponse,
+    summary="Enrich one event now (idempotent)",
+)
+async def enrich_event_now(
+    event_id: UUID,
+    _user: User = Depends(_ingest_required),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+) -> EnrichTriggerResponse:
+    result = await EnrichEvent(uow_factory=uow_factory).execute(event_id=event_id)
+    return EnrichTriggerResponse(
+        enrichment=EnrichmentResponse.from_domain(result.enrichment),
+        finding=FindingResponse.from_domain(result.finding) if result.finding else None,
+        created=result.created,
+    )

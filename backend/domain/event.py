@@ -12,7 +12,7 @@ producers retry, brokers redeliver, and replays must not create second copies.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
@@ -24,8 +24,15 @@ Severity = Literal["info", "low", "medium", "high", "critical"]
 #: Every severity the pipeline recognises, least to most severe.
 SEVERITIES: tuple[Severity, ...] = ("info", "low", "medium", "high", "critical")
 
-#: Lifecycle states. B3 only ever *receives* events; enrichment/triage move them.
-EventStatus = Literal["received"]
+#: Lifecycle states, in pipeline order. B3 receives events; B5 enrichment
+#: moves them to ``enriched``; triage (later stage) moves them to ``triaged``.
+EventStatus = Literal["received", "enriched", "triaged"]
+
+#: Every lifecycle state, in order.
+EVENT_STATUSES: tuple[EventStatus, ...] = ("received", "enriched", "triaged")
+
+#: Topic the outbox relay publishes stored-event notifications to (B4/B5).
+EVENT_RECEIVED_TOPIC = "security.events.received"
 
 _MAX_SOURCE_LENGTH = 128
 _MAX_EXTERNAL_ID_LENGTH = 256
@@ -120,6 +127,10 @@ class SecurityEvent:
             status="received",
             payload=dict(payload or {}),
         )
+
+    def with_status(self, status: EventStatus) -> SecurityEvent:
+        """Return the same event moved to a later pipeline stage."""
+        return replace(self, status=status)
 
     def dedup_key(self) -> tuple[UUID, str, str]:
         """The natural key producers retry under: ``(tenant_id, source, external_id)``."""

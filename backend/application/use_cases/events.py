@@ -15,15 +15,12 @@ from datetime import datetime
 from uuid import UUID
 
 from backend.application.ports import UnitOfWorkFactory
-from backend.domain.event import SecurityEvent, Severity
+from backend.domain.event import EVENT_RECEIVED_TOPIC, SecurityEvent, Severity
 from backend.domain.exceptions import ResourceNotFoundError, ValidationError
 from backend.domain.outbox import OutboxMessage
 
 MAX_LIST_LIMIT = 200
 MAX_SEARCH_LENGTH = 256
-
-#: Topic the relay publishes stored-event notifications to (B4).
-EVENT_RECEIVED_TOPIC = "security.events.received"
 
 
 @dataclass(frozen=True)
