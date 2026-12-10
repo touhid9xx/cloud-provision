@@ -10,6 +10,7 @@ from backend.composition.container import Container
 from backend.composition.lifespan import lifespan
 from backend.core.config import Settings
 from backend.core.logging import configure_logging
+from backend.interfaces.api.v1.routes_audit import router as audit_router
 from backend.interfaces.api.v1.routes_auth import router as auth_router
 from backend.interfaces.api.v1.routes_events import router as events_router
 from backend.interfaces.api.v1.routes_findings import router as findings_router
@@ -63,6 +64,7 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
     app.include_router(auth_router, prefix=settings.API_PREFIX)
     app.include_router(events_router, prefix=settings.API_PREFIX)
     app.include_router(findings_router, prefix=settings.API_PREFIX)
+    app.include_router(audit_router, prefix=settings.API_PREFIX)
 
     Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
     return app

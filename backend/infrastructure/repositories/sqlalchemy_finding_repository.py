@@ -13,6 +13,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.domain.event import SEVERITIES, Severity
+from backend.domain.exceptions import ResourceNotFoundError
 from backend.domain.finding import FINDING_STATUSES, Finding, FindingStatus
 from backend.infrastructure.models.finding import FindingModel
 
@@ -57,6 +58,13 @@ class SqlAlchemyFindingRepository:
             )
         result = await self._session.execute(statement.limit(limit).offset(offset))
         return [_to_domain(model) for model in result.scalars().all()]
+
+    async def update(self, finding: Finding) -> None:
+        model = await self._session.get(FindingModel, finding.id)
+        if model is None:
+            raise ResourceNotFoundError(f"Finding {finding.id} does not exist.")
+        model.status = finding.status
+        await self._session.flush()
 
     async def count_by_status(self, *, status: FindingStatus, q: str | None = None) -> int:
         statement = select(func.count(FindingModel.id)).where(FindingModel.status == status)

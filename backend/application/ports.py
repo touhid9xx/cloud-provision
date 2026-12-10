@@ -15,6 +15,7 @@ from types import TracebackType
 from typing import Literal, Protocol
 from uuid import UUID
 
+from backend.domain.audit import AuditEntry
 from backend.domain.enrichment import Enrichment
 from backend.domain.event import SecurityEvent, Severity
 from backend.domain.finding import Finding, FindingStatus
@@ -98,6 +99,9 @@ class FindingRepositoryPort(Protocol):
     async def count_by_status(self, *, status: FindingStatus, q: str | None = None) -> int:
         """How many findings hold a status (and match ``q`` when given)."""
 
+    async def update(self, finding: Finding) -> None:
+        """Persist the current state of a finding that already exists."""
+
 
 class EnrichmentRepositoryPort(Protocol):
     """Persistence contract for enrichment results (one per event)."""
@@ -118,7 +122,16 @@ class EscalationRepositoryPort(Protocol):
 
 
 class AuditRepositoryPort(Protocol):
-    """Persistence contract for the append-only audit log."""
+    """Persistence contract for the append-only audit log (no update/delete)."""
+
+    async def add(self, entry: AuditEntry) -> None:
+        """Stage a new audit entry for the Unit of Work to commit."""
+
+    async def list_recent(self, *, limit: int, offset: int) -> list[AuditEntry]:
+        """Newest entries first, one page."""
+
+    async def count(self) -> int:
+        """How many entries exist in total."""
 
 
 class UserRepositoryPort(Protocol):

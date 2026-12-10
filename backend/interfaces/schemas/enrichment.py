@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from backend.domain.audit import AuditEntry
 from backend.domain.enrichment import Enrichment
 from backend.domain.event import Severity
 from backend.domain.finding import Finding, FindingStatus
@@ -72,6 +73,45 @@ class FindingListResponse(BaseModel):
     limit: int
     offset: int
     status: FindingStatus
+
+
+class TriageRequest(BaseModel):
+    """A requested finding status (forward moves only; see domain rules)."""
+
+    status: FindingStatus
+
+
+class AuditEntryResponse(BaseModel):
+    """One audited action."""
+
+    id: UUID
+    actor_id: UUID
+    action: str
+    subject_type: str
+    subject_id: UUID
+    details: dict[str, object]
+    created_at: datetime
+
+    @classmethod
+    def from_domain(cls, entry: AuditEntry) -> AuditEntryResponse:
+        return cls(
+            id=entry.id,
+            actor_id=entry.actor_id,
+            action=entry.action,
+            subject_type=entry.subject_type,
+            subject_id=entry.subject_id,
+            details=dict(entry.details),
+            created_at=entry.created_at,
+        )
+
+
+class AuditListResponse(BaseModel):
+    """One page of audit entries plus the total across all pages."""
+
+    entries: list[AuditEntryResponse]
+    total: int
+    limit: int
+    offset: int
 
 
 class EnrichTriggerResponse(BaseModel):

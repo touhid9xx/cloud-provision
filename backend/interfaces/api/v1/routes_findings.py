@@ -12,12 +12,21 @@ from fastapi import APIRouter, Depends, Query
 
 from backend.application.ports import UnitOfWorkFactory
 from backend.application.use_cases.enrichment import GetFinding, ListFindings
+from backend.application.use_cases.triage import TriageFinding
 from backend.domain.finding import FindingStatus
 from backend.domain.user import User
-from backend.interfaces.deps import get_current_user, get_uow_factory
-from backend.interfaces.schemas.enrichment import FindingListResponse, FindingResponse
+from backend.interfaces.deps import get_current_user, get_uow_factory, require_roles
+from backend.interfaces.schemas.enrichment import (
+    FindingListResponse,
+    FindingResponse,
+    TriageRequest,
+)
 
 router = APIRouter(tags=["findings"])
+
+#: Built once so the role check is a variable in the signature rather than a
+#: call in a default value.
+_triager_required = require_roles("admin", "operator")
 
 
 @router.get("/findings", response_model=FindingListResponse, summary="Findings, newest first")
@@ -39,6 +48,23 @@ async def list_findings(
         offset=page.offset,
         status=page.status,
     )
+
+
+@router.post(
+    "/findings/{finding_id}/triage",
+    response_model=FindingResponse,
+    summary="Move a finding to a new status (audited)",
+)
+async def triage_finding(
+    finding_id: UUID,
+    payload: TriageRequest,
+    user: User = Depends(_triager_required),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+) -> FindingResponse:
+    finding = await TriageFinding(uow_factory=uow_factory).execute(
+        finding_id=finding_id, to_status=payload.status, actor_id=user.id
+    )
+    return FindingResponse.from_domain(finding)
 
 
 @router.get("/findings/{finding_id}", response_model=FindingResponse, summary="One finding")

@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID
 
 from backend.application.ports import ComponentHealth, HealthStatus
+from backend.domain.audit import AuditEntry
 from backend.domain.enrichment import Enrichment
 from backend.domain.event import SecurityEvent, Severity
 from backend.domain.exceptions import ResourceNotFoundError
@@ -213,6 +214,34 @@ class FakeFindingRepository:
     async def count_by_status(self, *, status: FindingStatus, q: str | None = None) -> int:
         return sum(1 for item in self.items if _finding_matches(item, status, q))
 
+    async def update(self, finding: Finding) -> None:
+        for index, stored in enumerate(self.items):
+            if stored.id == finding.id:
+                self.items[index] = finding
+                return
+        raise ResourceNotFoundError(f"Finding {finding.id} does not exist.")
+
+
+class FakeAuditRepository:
+    """In-memory AuditRepositoryPort (append-only, newest first reads)."""
+
+    def __init__(self) -> None:
+        self.items: list[AuditEntry] = []
+
+    async def add(self, entry: AuditEntry) -> None:
+        self.items.append(entry)
+
+    async def list_recent(self, *, limit: int, offset: int) -> list[AuditEntry]:
+        # Stable sort over reversed insertion order: entries sharing a clock
+        # tick (coarse Windows timer) still list latest-action first.
+        newest = sorted(
+            reversed(self.items), key=lambda entry: entry.created_at, reverse=True
+        )
+        return newest[offset : offset + limit]
+
+    async def count(self) -> int:
+        return len(self.items)
+
 
 def _finding_matches(finding: Finding, status: FindingStatus, q: str | None) -> bool:
     if finding.status != status:
@@ -237,7 +266,7 @@ class FakeRepos:
         self.enrichments = FakeEnrichmentRepository()
         self.triage = FakeRepository()
         self.escalations = FakeRepository()
-        self.audit = FakeRepository()
+        self.audit = FakeAuditRepository()
         self.users = FakeUserRepository()
         self.outbox = FakeOutboxRepository()
         self.provisioning = FakeRepository()
