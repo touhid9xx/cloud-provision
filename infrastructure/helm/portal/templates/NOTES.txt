@@ -1,0 +1,13 @@
+Portal installed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+Access:
+{{- if .Values.ingress.enabled }}
+  http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}/
+{{- else }}
+  kubectl port-forward svc/{{ .Release.Name }}-frontend {{ .Values.frontend.service.port }}:{{ .Values.frontend.service.port }} -n {{ .Release.Namespace }}
+  API directly: kubectl port-forward svc/{{ .Release.Name }}-backend {{ .Values.backend.service.port }}:{{ .Values.backend.service.port }} -n {{ .Release.Namespace }}
+{{- end }}
+
+Remember every setting with a secret value (JWT keys, database password,
+encryption key) must come from the secret named in backend.secret.name -
+the chart never bakes secrets into values.

@@ -1,0 +1,55 @@
+# Portal chart values. Images are placeholders until stage DOCKER-D builds
+# and publishes them; override per environment (values files / --set).
+
+backend:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/cloud-provision/backend
+    tag: ""
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8000
+  # Optional existing Secret carrying sensitive settings (JWT keys, DB
+  # password, ...). Rendered as envFrom when set.
+  secret:
+    name: ""
+  env:
+    APP_ENV: dev
+    # In-cluster the API must bind all interfaces, not the dev loopback default.
+    API_HOST: 0.0.0.0
+    OTEL_TRACING_ENABLED: "false"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 384Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+frontend:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/cloud-provision/frontend
+    tag: ""
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 3000
+  env:
+    # Public API origin the browser should call. Empty = unset (the client
+    # falls back to http://127.0.0.1:8000, only useful for local dev).
+    NEXT_PUBLIC_API_BASE_URL: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+ingress:
+  enabled: false
+  host: portal.local
+  annotations: {}
+  tls: []

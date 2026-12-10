@@ -1,0 +1,13 @@
+apiVersion: v2
+name: portal
+description: Secure event-driven observability accelerator + self-service provisioning portal (API + web frontend).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.28.0-0"
+maintainers:
+  - name: cloud-provision maintainers
+keywords:
+  - observability
+  - provisioning
+  - security-events

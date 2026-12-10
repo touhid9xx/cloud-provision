@@ -107,6 +107,23 @@ jobs:
           terraform -chdir=infrastructure/terraform/modules/s3 init -backend=false -input=false
           terraform -chdir=infrastructure/terraform/modules/s3 validate
 
+  helm:
+    name: Helm
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: Set up Helm 4.3.3
+        uses: azure/setup-helm@v4
+        with:
+          version: v4.3.3
+      - name: Lint the portal chart
+        run: helm lint infrastructure/helm/portal
+      - name: Render default and ingress manifests
+        run: |
+          helm template portal infrastructure/helm/portal > /dev/null
+          helm template portal infrastructure/helm/portal --set ingress.enabled=true > /dev/null
+
   actionlint:
     name: Actionlint
     runs-on: ubuntu-latest
