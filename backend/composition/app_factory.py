@@ -8,6 +8,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 
 from backend.composition.container import Container
 from backend.composition.lifespan import lifespan
+from backend.composition.tracing import setup_tracing
 from backend.core.config import Settings
 from backend.core.logging import configure_logging
 from backend.interfaces.api.v1.routes_audit import router as audit_router
@@ -71,4 +72,5 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
     app.include_router(provisioning_router, prefix=settings.API_PREFIX)
 
     Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
+    setup_tracing(app, settings)
     return app

@@ -1,0 +1,20 @@
+groups:
+  - name: portal-backend
+    rules:
+      - alert: PortalBackendDown
+        expr: up{job="portal-backend"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Portal backend has no successful scrape for over a minute"
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m]))
+          / sum(rate(http_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Portal backend 5xx rate is above 5% over 5 minutes"

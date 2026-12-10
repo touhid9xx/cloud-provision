@@ -82,7 +82,7 @@ class Settings(BaseSettings):
     PROMETHEUS_SCRAPE_INTERVAL: str = "15s"
 
     # OTEL_*
-    OTEL_EXPORTER_OTLP_ENDPOINT: str = "http://localhost:4318"
+    OTEL_EXPORTER_OTLP_ENDPOINT: str = "http://127.0.0.1:4318"
     OTEL_SERVICE_NAME: str = "observability-accelerator"
     OTEL_TRACING_ENABLED: bool = False
 
