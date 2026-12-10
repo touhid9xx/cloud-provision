@@ -74,6 +74,11 @@ async def run_async_migrations() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
+    if sys.platform == "win32":
+        # psycopg's async driver refuses Windows' default Proactor loop, which
+        # is why `python -m backend` picks the selector loop too (see
+        # backend/__main__.py). A no-op on every other platform.
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     asyncio.run(run_async_migrations())
 
 

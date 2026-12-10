@@ -73,7 +73,10 @@ class JwtTokenService:
         return self._refresh_ttl
 
     def issue_access(self, user_id: UUID, role: Role) -> str:
-        return security.issue_token(
+        # Bandit B106 treats any kwarg whose name contains "token" as a
+        # password; the targeted suppression on the call marks token_type as
+        # the false positive it is - the value names a token kind.
+        return security.issue_token(  # nosec B106
             subject=str(user_id),
             token_type="access",
             ttl_seconds=int(self._access_ttl.total_seconds()),
@@ -84,8 +87,9 @@ class JwtTokenService:
 
     def issue_refresh(self, user_id: UUID, jti: UUID) -> str:
         # The id is chosen here, not by the primitive, so the account row can
-        # store exactly the token it is willing to accept again.
-        return security.issue_token(
+        # store exactly the token it is willing to accept again. Same B106
+        # false positive as above, marked on the call itself.
+        return security.issue_token(  # nosec B106
             subject=str(user_id),
             token_type="refresh",
             ttl_seconds=int(self._refresh_ttl.total_seconds()),
