@@ -1,0 +1,59 @@
+"""Application factory: the only place where ``FastAPI()`` is constructed."""
+
+from __future__ import annotations
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from prometheus_fastapi_instrumentator import Instrumentator
+
+from backend.composition.container import Container
+from backend.composition.lifespan import lifespan
+from backend.core.config import Settings
+from backend.core.logging import configure_logging
+from backend.interfaces.api.v1.routes_health import router as health_router
+from backend.interfaces.errors import register_exception_handlers
+from backend.interfaces.middleware.errors import UnhandledExceptionMiddleware
+from backend.interfaces.middleware.request_id import RequestIdMiddleware
+
+
+def create_app(settings: Settings, *, container: Container | None = None) -> FastAPI:
+    """Build the application.
+
+    ``container`` is an optional pre-built object graph. Production code leaves
+    it out and the lifespan builds one from ``settings``; tests pass their own.
+    """
+    configure_logging(settings.APP_LOG_LEVEL, service=settings.APP_NAME)
+
+    app = FastAPI(
+        title=settings.APP_NAME,
+        version=settings.APP_VERSION,
+        description=(
+            "Secure event-driven observability accelerator with a self-service "
+            "infrastructure provisioning portal."
+        ),
+        lifespan=lifespan,
+    )
+    app.state.settings = settings
+    if container is not None:
+        app.state.container = container
+
+    app.add_middleware(UnhandledExceptionMiddleware)
+    app.add_middleware(RequestIdMiddleware)
+    if settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_credentials=settings.CORS_ALLOW_CREDENTIALS,
+            allow_methods=["*"],
+            allow_headers=["*"],
+            expose_headers=["x-request-id"],
+        )
+    register_exception_handlers(app)
+
+    # Health routes answer at the root (probes, operators) and under the API
+    # prefix (API clients).
+    app.include_router(health_router)
+    app.include_router(health_router, prefix=settings.API_PREFIX)
+
+    Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
+    return app

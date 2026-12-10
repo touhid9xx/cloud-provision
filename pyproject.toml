@@ -1,0 +1,50 @@
+# Repo-root tool configuration (ruff, mypy, coverage, bandit).
+#
+# The installable Python package is declared in backend/pyproject.toml.
+# mypy and coverage only read configuration from the current working
+# directory, and both are always invoked from the repo root
+# (`mypy backend`, `pytest --cov=backend`), so their configuration lives here
+# rather than next to the package.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["backend"]
+extend-exclude = [".venv", "node_modules", ".terraform", "data"]
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "C4", "E", "F", "I", "PIE", "PT", "RUF", "SIM", "UP", "W"]
+ignore = [
+  "E501",   # the formatter owns line length; long URLs and messages are allowed
+  "RUF029", # FastAPI route handlers are `async def` by contract, even without an await
+]
+
+[tool.ruff.lint.flake8-bugbear]
+# `Depends(...)` as a default argument is FastAPI's declared way of injecting.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.params.Depends"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["passlib.*", "aiokafka.*"]
+ignore_missing_imports = true
+
+[tool.coverage.run]
+branch = true
+omit = ["backend/tests/*"]
+
+[tool.coverage.report]
+show_missing = true
+exclude_lines = [
+  "pragma: no cover",
+  "if TYPE_CHECKING:",
+  'if __name__ == "__main__":',
+]
+
+[tool.bandit]
+exclude_dirs = ["backend/tests", ".venv", "node_modules"]
+skips = ["B101"] # assert statements are the point in tests
