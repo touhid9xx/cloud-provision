@@ -27,9 +27,10 @@ async def list_findings(
     status_filter: FindingStatus = Query(default="open", alias="status"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    q: str | None = Query(default=None, max_length=256),
 ) -> FindingListResponse:
     page = await ListFindings(uow_factory=uow_factory).execute(
-        status=status_filter, limit=limit, offset=offset
+        status=status_filter, limit=limit, offset=offset, q=q
     )
     return FindingListResponse(
         findings=[FindingResponse.from_domain(finding) for finding in page.items],

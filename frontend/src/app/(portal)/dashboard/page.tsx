@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Activity, CalendarDays, Gauge, Mail, Server } from "lucide-react";
+import { Activity, CalendarDays, Gauge, Mail, Server, ShieldAlert } from "lucide-react";
 
 import { SeverityBadge } from "@/components/events/severity-badge";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +13,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { listEvents, type SecurityEvent, type Severity } from "@/lib/api";
+import {
+  listEvents,
+  listFindings,
+  type Finding,
+  type SecurityEvent,
+  type Severity,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { describeApiError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
@@ -35,6 +41,9 @@ export default function DashboardPage() {
   const [mix, setMix] = useState<Record<Severity, number> | null>(null);
   const [mixFetched, setMixFetched] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [openFindings, setOpenFindings] = useState<Finding[] | null>(null);
+  const [openTotal, setOpenTotal] = useState<number | null>(null);
+  const [findingsError, setFindingsError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,6 +73,22 @@ export default function DashboardPage() {
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    void listFindings("open", 3, 0)
+      .then((page) => {
+        if (cancelled) return;
+        setOpenFindings(page.findings);
+        setOpenTotal(page.total);
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setFindingsError(describeApiError(caught));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   if (!user) {
     return null;
   }
@@ -77,7 +102,7 @@ export default function DashboardPage() {
         </p>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -160,6 +185,53 @@ export default function DashboardPage() {
                   className="text-primary text-sm font-medium underline-offset-4 hover:underline"
                 >
                   View all events
+                </Link>
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ShieldAlert className="size-4" />
+              Open findings
+            </CardTitle>
+            <CardDescription>
+              {openTotal === null
+                ? "Potential incidents awaiting triage"
+                : `${openTotal} awaiting triage`}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-3 text-sm">
+            {findingsError ? (
+              <p role="alert" className="text-destructive">
+                {findingsError}
+              </p>
+            ) : openFindings === null ? (
+              <p className="text-muted-foreground">Loading findings…</p>
+            ) : openFindings.length === 0 ? (
+              <p className="text-muted-foreground">Nothing is awaiting triage.</p>
+            ) : (
+              <>
+                <ul className="grid gap-2.5">
+                  {openFindings.map((finding) => (
+                    <li key={finding.id} className="flex items-center justify-between gap-2">
+                      <Link
+                        href={`/findings/${finding.id}`}
+                        className="min-w-0 truncate font-medium underline-offset-4 hover:underline"
+                      >
+                        {finding.title}
+                      </Link>
+                      <SeverityBadge severity={finding.severity} />
+                    </li>
+                  ))}
+                </ul>
+                <Link
+                  href="/findings"
+                  className="text-primary text-sm font-medium underline-offset-4 hover:underline"
+                >
+                  View all findings
                 </Link>
               </>
             )}

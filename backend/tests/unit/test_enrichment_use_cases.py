@@ -103,3 +103,27 @@ async def test_findings_list_and_get(uow: FakeUnitOfWorkFactory) -> None:
     assert found.id == result.finding.id
     with pytest.raises(ResourceNotFoundError):
         await GetFinding(uow_factory=_factory(uow)).execute(finding_id=uuid4())
+
+
+async def test_findings_search_matches_title_and_description(uow: FakeUnitOfWorkFactory) -> None:
+    stored = await ingest(uow)
+    await EnrichEvent(uow_factory=_factory(uow)).execute(event_id=stored.event.id)
+    # Second, quieter event whose finding (if any) would not mention MFA.
+    other = await ingest(
+        uow,
+        external_id="evt-other",
+        event_type="unauthorized_api_call",
+        severity="medium",
+        title="Token replay from two regions",
+        payload={"mfa_present": False},
+    )
+    await EnrichEvent(uow_factory=_factory(uow)).execute(event_id=other.event.id)
+
+    by_title = await ListFindings(uow_factory=_factory(uow)).execute(q="token replay")
+    by_description = await ListFindings(uow_factory=_factory(uow)).execute(q="risk signal")
+    no_match = await ListFindings(uow_factory=_factory(uow)).execute(q="zzzz")
+
+    assert by_title.total == 1
+    assert by_title.items[0].event_id == other.event.id
+    assert by_description.total == 2
+    assert no_match.total == 0

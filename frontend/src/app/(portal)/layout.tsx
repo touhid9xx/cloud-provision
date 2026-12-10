@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   Loader2,
   LogOut,
+  ShieldAlert,
   User as UserIcon,
   Users,
 } from "lucide-react";
@@ -74,6 +75,13 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
             >
               <Activity className="size-4" />
               Events
+            </Link>
+            <Link
+              href="/findings"
+              className="hover:bg-accent hover:text-accent-foreground flex items-center gap-2 rounded-md px-3 py-2"
+            >
+              <ShieldAlert className="size-4" />
+              Findings
             </Link>
             <Link
               href="/account"

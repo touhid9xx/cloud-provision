@@ -199,14 +199,29 @@ class FakeFindingRepository:
         return next((item for item in self.items if item.event_id == event_id), None)
 
     async def list_by_status(
-        self, *, status: FindingStatus, limit: int, offset: int
+        self,
+        *,
+        status: FindingStatus,
+        limit: int,
+        offset: int,
+        q: str | None = None,
     ) -> list[Finding]:
-        matching = [item for item in self.items if item.status == status]
+        matching = [item for item in self.items if _finding_matches(item, status, q)]
         matching.sort(key=lambda item: item.created_at, reverse=True)
         return matching[offset : offset + limit]
 
-    async def count_by_status(self, *, status: FindingStatus) -> int:
-        return sum(1 for item in self.items if item.status == status)
+    async def count_by_status(self, *, status: FindingStatus, q: str | None = None) -> int:
+        return sum(1 for item in self.items if _finding_matches(item, status, q))
+
+
+def _finding_matches(finding: Finding, status: FindingStatus, q: str | None) -> bool:
+    if finding.status != status:
+        return False
+    if q:
+        needle = q.lower()
+        if needle not in finding.title.lower() and needle not in finding.description.lower():
+            return False
+    return True
 
 
 class FakeRepos:

@@ -86,12 +86,17 @@ class FindingRepositoryPort(Protocol):
         """The finding derived from one event, or ``None`` when none was warranted."""
 
     async def list_by_status(
-        self, *, status: FindingStatus, limit: int, offset: int
+        self,
+        *,
+        status: FindingStatus,
+        limit: int,
+        offset: int,
+        q: str | None = None,
     ) -> list[Finding]:
-        """Findings in one status, newest first."""
+        """Findings in one status, newest first; ``q`` searches title/description."""
 
-    async def count_by_status(self, *, status: FindingStatus) -> int:
-        """How many findings hold a status."""
+    async def count_by_status(self, *, status: FindingStatus, q: str | None = None) -> int:
+        """How many findings hold a status (and match ``q`` when given)."""
 
 
 class EnrichmentRepositoryPort(Protocol):

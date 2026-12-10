@@ -111,6 +111,20 @@ async def test_findings_endpoints(client: httpx.AsyncClient) -> None:
     assert missing.status_code == 404
 
 
+async def test_findings_search_with_q(client: httpx.AsyncClient) -> None:
+    admin = await tokens_for(client, ADMIN_EMAIL)
+    event_id = await ingest_risky(client, admin)
+    await client.post(f"{API}/events/{event_id}/enrich", headers=admin)
+
+    by_title = await client.get(f"{API}/findings?status=open&q=Console", headers=admin)
+    no_match = await client.get(f"{API}/findings?status=open&q=zzzznope", headers=admin)
+
+    assert by_title.status_code == 200
+    assert by_title.json()["total"] == 1
+    assert by_title.json()["findings"][0]["event_id"] == event_id
+    assert no_match.json()["total"] == 0
+
+
 async def test_viewer_cannot_trigger_enrichment(client: httpx.AsyncClient) -> None:
     admin = await tokens_for(client, ADMIN_EMAIL)
     viewer = await tokens_for(client, VIEWER_EMAIL)

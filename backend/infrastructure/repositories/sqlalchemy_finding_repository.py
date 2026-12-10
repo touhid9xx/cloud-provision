@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.domain.event import SEVERITIES, Severity
@@ -38,21 +38,34 @@ class SqlAlchemyFindingRepository:
         return _to_domain(model) if model is not None else None
 
     async def list_by_status(
-        self, *, status: FindingStatus, limit: int, offset: int
+        self,
+        *,
+        status: FindingStatus,
+        limit: int,
+        offset: int,
+        q: str | None = None,
     ) -> list[Finding]:
-        result = await self._session.execute(
+        statement = (
             select(FindingModel)
             .where(FindingModel.status == status)
             .order_by(FindingModel.created_at.desc())
-            .limit(limit)
-            .offset(offset)
         )
+        if q:
+            pattern = f"%{q}%"
+            statement = statement.where(
+                or_(FindingModel.title.ilike(pattern), FindingModel.description.ilike(pattern))
+            )
+        result = await self._session.execute(statement.limit(limit).offset(offset))
         return [_to_domain(model) for model in result.scalars().all()]
 
-    async def count_by_status(self, *, status: FindingStatus) -> int:
-        result = await self._session.execute(
-            select(func.count(FindingModel.id)).where(FindingModel.status == status)
-        )
+    async def count_by_status(self, *, status: FindingStatus, q: str | None = None) -> int:
+        statement = select(func.count(FindingModel.id)).where(FindingModel.status == status)
+        if q:
+            pattern = f"%{q}%"
+            statement = statement.where(
+                or_(FindingModel.title.ilike(pattern), FindingModel.description.ilike(pattern))
+            )
+        result = await self._session.execute(statement)
         return int(result.scalar_one())
 
 

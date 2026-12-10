@@ -230,3 +230,84 @@ export async function listUsers(): Promise<User[]> {
   });
   return page.users;
 }
+
+// --------------------------------------------------------------------------------------
+// Enrichment and findings (F5)
+// --------------------------------------------------------------------------------------
+
+export type FindingStatus = "open" | "acknowledged" | "closed";
+
+export interface Enrichment {
+  id: string;
+  event_id: string;
+  enricher: string;
+  summary: string;
+  indicators: string[];
+  signals: string[];
+  risk_score: number;
+  created_at: string;
+}
+
+export interface Finding {
+  id: string;
+  event_id: string;
+  enrichment_id: string;
+  title: string;
+  severity: Severity;
+  description: string;
+  status: FindingStatus;
+  created_at: string;
+}
+
+export interface FindingListPage {
+  findings: Finding[];
+  total: number;
+  limit: number;
+  offset: number;
+  status: FindingStatus;
+}
+
+export interface EnrichTriggerResult {
+  enrichment: Enrichment;
+  finding: Finding | null;
+  created: boolean;
+}
+
+export function getEnrichment(eventId: string): Promise<EnrichTriggerResult> {
+  return request<EnrichTriggerResult>(`/events/${eventId}/enrichment`, {
+    method: "GET",
+    headers: bearerHeaders(),
+  });
+}
+
+export function triggerEnrichment(eventId: string): Promise<EnrichTriggerResult> {
+  return request<EnrichTriggerResult>(`/events/${eventId}/enrich`, {
+    method: "POST",
+    headers: bearerHeaders(),
+  });
+}
+
+export function listFindings(
+  status: FindingStatus,
+  limit = 50,
+  offset = 0,
+  q?: string,
+): Promise<FindingListPage> {
+  const params = new URLSearchParams({
+    status,
+    limit: String(limit),
+    offset: String(offset),
+  });
+  if (q) params.set("q", q);
+  return request<FindingListPage>(`/findings?${params.toString()}`, {
+    method: "GET",
+    headers: bearerHeaders(),
+  });
+}
+
+export function getFinding(findingId: string): Promise<Finding> {
+  return request<Finding>(`/findings/${findingId}`, {
+    method: "GET",
+    headers: bearerHeaders(),
+  });
+}
