@@ -1,73 +1,90 @@
-"""Password hashing and password policy (JWT helpers are completed in stage B2).
+"""Password hashing (Argon2id) and JSON Web Tokens.
 
-Passwords are hashed with Argon2id through passlib. The policy is a plain
-function so the Pydantic request validators can reuse it.
+Hashing uses passlib with the ``argon2`` scheme; tokens are issued and
+verified with PyJWT. The password *policy* lives in
+:mod:`backend.domain.passwords` because it is a business rule.
+
+JWT helpers never see a settings object: the caller passes the secret and the
+algorithm, so composition decides where they come from.
 """
 
 from __future__ import annotations
 
-import re
-from typing import Any, cast
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal, cast
+from uuid import uuid4
 
+import jwt
 from passlib.context import CryptContext
 
-PASSWORD_MIN_LENGTH = 12
+TokenKind = Literal["access", "refresh"]
 
-_PASSWORD_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("an uppercase letter", re.compile(r"[A-Z]")),
-    ("a lowercase letter", re.compile(r"[a-z]")),
-    ("a digit", re.compile(r"\d")),
-    ("a symbol", re.compile(r"[^A-Za-z0-9\s]")),
-)
-
-# Argon2id is passlib's default variant for the "argon2" scheme.
+#: Argon2id is passlib's default variant for the "argon2" scheme.
 _PASSWORD_CONTEXT = CryptContext(schemes=["argon2"], deprecated="auto")
 
 
-class PasswordPolicyError(ValueError):
-    """Raised when a candidate password fails the password policy."""
-
-    def __init__(self, problems: list[str]) -> None:
-        self.problems = problems
-        super().__init__("Password must contain " + ", ".join(problems) + ".")
+class TokenError(ValueError):
+    """Base class for token problems raised by :func:`decode_token`."""
 
 
-def password_policy_problems(password: str) -> list[str]:
-    """Return every policy rule the password fails. An empty list means it passes."""
-    problems: list[str] = []
-    if len(password) < PASSWORD_MIN_LENGTH:
-        problems.append(f"at least {PASSWORD_MIN_LENGTH} characters")
-    problems.extend(rule for rule, pattern in _PASSWORD_RULES if not pattern.search(password))
-    return problems
+class TokenInvalidError(TokenError):
+    """The token is malformed, wrongly signed, or of the wrong kind."""
 
 
-def validate_password_policy(password: str) -> None:
-    """Raise :class:`PasswordPolicyError` unless the password satisfies the policy."""
-    problems = password_policy_problems(password)
-    if problems:
-        raise PasswordPolicyError(problems)
+class TokenExpiredError(TokenError):
+    """The token's ``exp`` claim is in the past."""
 
 
 def hash_password(password: str) -> str:
+    """Hash a password with a fresh salt (Argon2id)."""
     return cast(str, _PASSWORD_CONTEXT.hash(password))
 
 
 def verify_password(password: str, password_hash: str) -> bool:
+    """Constant-time check of a password against its hash."""
     return cast(bool, _PASSWORD_CONTEXT.verify(password, password_hash))
 
 
 def issue_token(
     *,
     subject: str,
-    token_type: str,
+    token_type: TokenKind,
     ttl_seconds: int,
     secret: str,
     algorithm: str = "HS256",
+    extra_claims: Mapping[str, Any] | None = None,
+    jti: str | None = None,
 ) -> str:
-    """Stub: JWT issuing is implemented in stage B2 together with the auth routes."""
-    raise NotImplementedError("JWT issuing is implemented in stage B2")
+    """Sign a JWT. ``extra_claims`` may add context but never override the core claims.
+
+    ``jti`` lets the caller choose the token id, which a refresh token needs so
+    the account can store and later revoke exactly that id. A random id is
+    generated when it is omitted.
+    """
+    now = datetime.now(UTC)
+    payload: dict[str, Any] = dict(extra_claims or {})
+    payload.update(
+        {
+            "sub": subject,
+            "type": token_type,
+            "jti": jti if jti is not None else uuid4().hex,
+            "iat": now,
+            "exp": now + timedelta(seconds=ttl_seconds),
+        }
+    )
+    return jwt.encode(payload, secret, algorithm=algorithm)
 
 
 def decode_token(token: str, *, secret: str, algorithm: str = "HS256") -> dict[str, Any]:
-    """Stub: JWT verification is implemented in stage B2 together with the auth routes."""
-    raise NotImplementedError("JWT verification is implemented in stage B2")
+    """Verify a JWT's signature and expiry, returning its claims.
+
+    :raises TokenInvalidError: malformed, wrongly signed, or wrong algorithm.
+    :raises TokenExpiredError: the expiry claim has passed.
+    """
+    try:
+        return cast(dict[str, Any], jwt.decode(token, secret, algorithms=[algorithm]))
+    except jwt.ExpiredSignatureError as exc:
+        raise TokenExpiredError("Token has expired.") from exc
+    except jwt.PyJWTError as exc:
+        raise TokenInvalidError("Token is invalid.") from exc

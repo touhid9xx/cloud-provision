@@ -10,10 +10,12 @@ from backend.composition.container import Container
 from backend.composition.lifespan import lifespan
 from backend.core.config import Settings
 from backend.core.logging import configure_logging
+from backend.interfaces.api.v1.routes_auth import router as auth_router
 from backend.interfaces.api.v1.routes_health import router as health_router
 from backend.interfaces.errors import register_exception_handlers
 from backend.interfaces.middleware.errors import UnhandledExceptionMiddleware
 from backend.interfaces.middleware.request_id import RequestIdMiddleware
+from backend.interfaces.rate_limit import limiter
 
 
 def create_app(settings: Settings, *, container: Container | None = None) -> FastAPI:
@@ -34,6 +36,7 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
         lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.limiter = limiter
     if container is not None:
         app.state.container = container
 
@@ -51,9 +54,11 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
     register_exception_handlers(app)
 
     # Health routes answer at the root (probes, operators) and under the API
-    # prefix (API clients).
+    # prefix (API clients). Authentication is an API concern and lives only
+    # under the prefix.
     app.include_router(health_router)
     app.include_router(health_router, prefix=settings.API_PREFIX)
+    app.include_router(auth_router, prefix=settings.API_PREFIX)
 
     Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
     return app

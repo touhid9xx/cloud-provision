@@ -5,8 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from types import TracebackType
 from typing import Any
+from uuid import UUID
 
 from backend.application.ports import ComponentHealth, HealthStatus
+from backend.domain.exceptions import ResourceNotFoundError
+from backend.domain.user import User
 
 
 class FakeRepository:
@@ -25,8 +28,58 @@ class FakeRepository:
         self.items.clear()
 
 
-class FakeUnitOfWork:
-    """In-memory Unit of Work that counts commits and rollbacks."""
+class FakePasswordHasher:
+    """PasswordHasherPort double: an obvious "hash" and an exact comparison.
+
+    Deliberately not real cryptography - unit tests care about the sequence of
+    calls, not about Argon2.
+    """
+
+    def hash(self, password: str) -> str:
+        return f"fake::{password}"
+
+    def verify(self, password: str, hashed: str) -> bool:
+        return hashed == f"fake::{password}"
+
+    def dummy_hash(self) -> str:
+        return "fake::nobody-has-this-password"
+
+
+class FakeUserRepository:
+    """In-memory UserRepositoryPort. Stores whole accounts, newest last."""
+
+    def __init__(self) -> None:
+        self.items: list[User] = []
+
+    async def add(self, user: User) -> None:
+        self.items.append(user)
+
+    async def by_email(self, email: str) -> User | None:
+        return next((user for user in self.items if user.email == email), None)
+
+    async def by_id(self, user_id: UUID) -> User | None:
+        return next((user for user in self.items if user.id == user_id), None)
+
+    async def update(self, user: User) -> None:
+        for index, stored in enumerate(self.items):
+            if stored.id == user.id:
+                self.items[index] = user
+                return
+        raise ResourceNotFoundError(f"Account {user.id} does not exist.")
+
+    async def count(self) -> int:
+        return len(self.items)
+
+    async def all(self) -> list[User]:
+        return list(self.items)
+
+
+class FakeRepos:
+    """The repository instances every unit from one factory hands out.
+
+    A real database keeps its rows between Units of Work, so the units a
+    factory creates share these instances instead of each getting its own.
+    """
 
     def __init__(self) -> None:
         self.events = FakeRepository()
@@ -35,9 +88,25 @@ class FakeUnitOfWork:
         self.triage = FakeRepository()
         self.escalations = FakeRepository()
         self.audit = FakeRepository()
-        self.users = FakeRepository()
+        self.users = FakeUserRepository()
         self.outbox = FakeRepository()
         self.provisioning = FakeRepository()
+
+
+class FakeUnitOfWork:
+    """In-memory Unit of Work that counts commits and rollbacks."""
+
+    def __init__(self, repos: FakeRepos | None = None) -> None:
+        self.repos = repos if repos is not None else FakeRepos()
+        self.events = self.repos.events
+        self.findings = self.repos.findings
+        self.enrichments = self.repos.enrichments
+        self.triage = self.repos.triage
+        self.escalations = self.repos.escalations
+        self.audit = self.repos.audit
+        self.users = self.repos.users
+        self.outbox = self.repos.outbox
+        self.provisioning = self.repos.provisioning
         self.commit_count = 0
         self.rollback_count = 0
         self.enter_count = 0
@@ -63,13 +132,19 @@ class FakeUnitOfWork:
 
 
 class FakeUnitOfWorkFactory:
-    """Hands out one FakeUnitOfWork per call and remembers every unit it created."""
+    """Hands out one FakeUnitOfWork per call and remembers every unit it created.
+
+    Every unit sees the same repositories, so writes made through one unit are
+    visible through the next - exactly as rows outlive Units of Work in a real
+    database.
+    """
 
     def __init__(self) -> None:
         self.units: list[FakeUnitOfWork] = []
+        self.repos = FakeRepos()
 
     def __call__(self) -> FakeUnitOfWork:
-        unit = FakeUnitOfWork()
+        unit = FakeUnitOfWork(self.repos)
         self.units.append(unit)
         return unit
 

@@ -9,6 +9,7 @@ builds infrastructure.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -17,10 +18,16 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from backend.application.ports import HealthPort, UnitOfWorkFactory
+from backend.application.ports import (
+    HealthPort,
+    PasswordHasherPort,
+    TokenServicePort,
+    UnitOfWorkFactory,
+)
 from backend.core.config import Settings
 from backend.core.encryption import configure_encryption
 from backend.infrastructure.external.health_probes import DependencyHealth
+from backend.infrastructure.security.auth_service import Argon2PasswordHasher, JwtTokenService
 from backend.infrastructure.unit_of_work.sqlalchemy_unit_of_work import (
     SqlAlchemyUnitOfWorkFactory,
 )
@@ -39,6 +46,22 @@ class Container:
     session_factory: async_sessionmaker[AsyncSession]
     uow_factory: UnitOfWorkFactory
     health: HealthPort
+    password_hasher: PasswordHasherPort
+    token_service: TokenServicePort
+
+
+def build_security(settings: Settings) -> tuple[PasswordHasherPort, TokenServicePort]:
+    """The password and token adapters, built from settings.
+
+    Shared by the production container and the test container so both hash and
+    sign exactly the same way, with the same lifetimes.
+    """
+    return Argon2PasswordHasher(), JwtTokenService(
+        secret=settings.JWT_SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+        access_ttl=timedelta(minutes=settings.JWT_ACCESS_TOKEN_TTL_MINUTES),
+        refresh_ttl=timedelta(days=settings.JWT_REFRESH_TOKEN_TTL_DAYS),
+    )
 
 
 def build_container(settings: Settings) -> Container:
@@ -52,6 +75,7 @@ def build_container(settings: Settings) -> Container:
         max_overflow=settings.DATABASE_MAX_OVERFLOW,
     )
     session_factory = async_sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
+    password_hasher, token_service = build_security(settings)
 
     return Container(
         settings=settings,
@@ -66,6 +90,8 @@ def build_container(settings: Settings) -> Container:
             floci_endpoint=settings.FLOCI_ENDPOINT,
             llm_adapter=settings.LLM_ADAPTER,
         ),
+        password_hasher=password_hasher,
+        token_service=token_service,
     )
 
 

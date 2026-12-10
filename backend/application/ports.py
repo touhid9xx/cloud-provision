@@ -10,8 +10,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from types import TracebackType
 from typing import Literal, Protocol
+from uuid import UUID
+
+from backend.domain.user import Role, User
 
 
 # --------------------------------------------------------------------------------------
@@ -43,7 +47,30 @@ class AuditRepositoryPort(Protocol):
 
 
 class UserRepositoryPort(Protocol):
-    """Persistence contract for users."""
+    """Persistence contract for users.
+
+    An account's current refresh-token state lives on the same row, which is
+    why the read methods are paired with ``update`` rather than a dedicated
+    token store.
+    """
+
+    async def add(self, user: User) -> None:
+        """Stage a new account for the Unit of Work to commit."""
+
+    async def by_email(self, email: str) -> User | None:
+        """The account owning the (already normalised) ``email``, or ``None``."""
+
+    async def by_id(self, user_id: UUID) -> User | None:
+        """The account with this id, or ``None``."""
+
+    async def update(self, user: User) -> None:
+        """Persist the current state of an account that already exists."""
+
+    async def count(self) -> int:
+        """How many accounts exist. Zero means the installation is uninitialised."""
+
+    async def all(self) -> list[User]:
+        """Every account."""
 
 
 class OutboxRepositoryPort(Protocol):
@@ -90,6 +117,67 @@ class UnitOfWorkFactory(Protocol):
     """Creates one Unit of Work per use case invocation. The only thing a write use case takes."""
 
     def __call__(self) -> UnitOfWork: ...
+
+
+# --------------------------------------------------------------------------------------
+# Authentication ports. The application depends on these shapes; the Argon2id and
+# JWT adapters live in infrastructure and are constructed in composition.
+# --------------------------------------------------------------------------------------
+TokenKind = Literal["access", "refresh"]
+
+
+@dataclass(frozen=True)
+class TokenClaims:
+    """What the application reads out of a decoded token."""
+
+    user_id: UUID
+    kind: TokenKind
+    role: Role | None
+    jti: UUID | None
+    expires_at: datetime
+
+
+class PasswordHasherPort(Protocol):
+    """Hashes and verifies passwords. Production uses Argon2id."""
+
+    def hash(self, password: str) -> str:
+        """A salted, one-way hash of ``password``."""
+
+    def verify(self, password: str, hashed: str) -> bool:
+        """True only when ``password`` produced ``hashed``."""
+
+    def dummy_hash(self) -> str:
+        """A hash of a password nobody has.
+
+        Login verifies against it when no account matches, so an unknown
+        address costs the same time as a wrong password and response times do
+        not disclose which addresses are registered.
+        """
+
+
+class TokenServicePort(Protocol):
+    """Issues and decodes the portal's two token kinds.
+
+    :raises backend.domain.exceptions.TokenInvalidError: on an unusable token.
+    :raises backend.domain.exceptions.TokenExpiredError: once ``exp`` has passed.
+    """
+
+    @property
+    def access_ttl(self) -> timedelta:
+        """Lifetime of an access token."""
+
+    @property
+    def refresh_ttl(self) -> timedelta:
+        """Lifetime of a refresh token."""
+
+    def issue_access(self, user_id: UUID, role: Role) -> str:
+        """Sign an access token carrying the account's role."""
+
+    def issue_refresh(self, user_id: UUID, jti: UUID) -> str:
+        """Sign a refresh token with the id the account stores for revocation."""
+
+    def decode(self, token: str) -> TokenClaims:
+        """Verify ``token`` and return its claims."""
 
 
 # --------------------------------------------------------------------------------------
@@ -156,3 +244,9 @@ class ContainerPort(Protocol):
 
     @property
     def health(self) -> HealthPort: ...
+
+    @property
+    def password_hasher(self) -> PasswordHasherPort: ...
+
+    @property
+    def token_service(self) -> TokenServicePort: ...

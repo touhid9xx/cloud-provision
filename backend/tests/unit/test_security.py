@@ -1,21 +1,26 @@
-"""Password hashing (Argon2id), password policy and the JWT stubs."""
+"""Password hashing (Argon2id), the password policy and the JWT helpers."""
 
 from __future__ import annotations
 
 import pytest
 
 from backend.core.security import (
-    PASSWORD_MIN_LENGTH,
-    PasswordPolicyError,
+    TokenExpiredError,
+    TokenInvalidError,
     decode_token,
     hash_password,
     issue_token,
+    verify_password,
+)
+from backend.domain.passwords import (
+    PASSWORD_MIN_LENGTH,
+    PasswordPolicyError,
     password_policy_problems,
     validate_password_policy,
-    verify_password,
 )
 
 VALID_PASSWORD = "Correct-Horse-9!"
+SECRET = "a-secret-that-is-long-enough-0123456789"
 
 
 def test_hash_uses_argon2id() -> None:
@@ -73,8 +78,58 @@ def test_minimum_length_is_twelve() -> None:
     assert PASSWORD_MIN_LENGTH == 12
 
 
-def test_jwt_helpers_are_stubs_until_stage_b2() -> None:
-    with pytest.raises(NotImplementedError, match="stage B2"):
-        issue_token(subject="user-1", token_type="access", ttl_seconds=900, secret="s" * 32)
-    with pytest.raises(NotImplementedError, match="stage B2"):
-        decode_token("header.payload.signature", secret="s" * 32)
+def test_issued_token_carries_its_claims() -> None:
+    token = issue_token(subject="user-1", token_type="access", ttl_seconds=900, secret=SECRET)
+
+    claims = decode_token(token, secret=SECRET)
+
+    assert claims["sub"] == "user-1"
+    assert claims["type"] == "access"
+    assert claims["jti"]
+    assert claims["exp"] > claims["iat"]
+
+
+def test_a_caller_chosen_token_id_is_kept() -> None:
+    token = issue_token(
+        subject="user-1",
+        token_type="refresh",
+        ttl_seconds=60,
+        secret=SECRET,
+        jti="chosen-id",
+    )
+
+    assert decode_token(token, secret=SECRET)["jti"] == "chosen-id"
+
+
+def test_extra_claims_cannot_override_the_core_claims() -> None:
+    token = issue_token(
+        subject="user-1",
+        token_type="access",
+        ttl_seconds=60,
+        secret=SECRET,
+        extra_claims={"sub": "attacker", "type": "refresh"},
+    )
+
+    claims = decode_token(token, secret=SECRET)
+
+    assert claims["sub"] == "user-1"
+    assert claims["type"] == "access"
+
+
+def test_a_token_signed_with_another_secret_is_rejected() -> None:
+    token = issue_token(subject="user-1", token_type="access", ttl_seconds=60, secret=SECRET)
+
+    with pytest.raises(TokenInvalidError):
+        decode_token(token, secret="a-different-secret-that-is-long-enough-0123")
+
+
+def test_an_expired_token_is_rejected() -> None:
+    token = issue_token(subject="user-1", token_type="access", ttl_seconds=-1, secret=SECRET)
+
+    with pytest.raises(TokenExpiredError):
+        decode_token(token, secret=SECRET)
+
+
+def test_a_garbage_token_is_rejected() -> None:
+    with pytest.raises(TokenInvalidError):
+        decode_token("not.a.jwt", secret=SECRET)

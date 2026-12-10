@@ -23,6 +23,38 @@ class ValidationError(DomainError):
     """Input breaks a domain invariant that syntax checks cannot catch."""
 
 
+class InvalidCredentialsError(DomainError):
+    """No account matches the submitted email/password pair."""
+
+
+class EmailTakenError(DomainError):
+    """A registration asks for an address an account already owns."""
+
+
+class TokenError(DomainError):
+    """Base class for every problem with an issued token."""
+
+
+class TokenInvalidError(TokenError):
+    """The token is malformed, wrongly signed, or of the wrong type."""
+
+
+class TokenExpiredError(TokenError):
+    """The token's lifetime has passed."""
+
+
+class TokenRevokedError(TokenError):
+    """The token was consumed (rotation) or explicitly revoked (logout)."""
+
+
+class ForbiddenError(DomainError):
+    """Authenticated, but the account may not perform this action."""
+
+
+class InactiveUserError(DomainError):
+    """The account exists but has been disabled."""
+
+
 class PolicyViolationError(DomainError):
     """The request conflicts with a configured policy (allowlist, approval flow)."""
 
