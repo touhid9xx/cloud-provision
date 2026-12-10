@@ -150,6 +150,29 @@ services:
       retries: 12
     restart: unless-stopped
 
+  nginx:
+    # Single local entry point (127.0.0.1:8080) in front of the natively
+    # running portal (:3000) and API (:8000). Loopback only, like everything
+    # else here. App containers arrive with stage DOCKER-D; until then nginx
+    # reaches the host processes via host.docker.internal.
+    image: nginx:1.28.0-alpine
+    ports:
+      - "127.0.0.1:${NGINX_PORT:-8080}:80"
+    volumes:
+      - ./infrastructure/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./infrastructure/nginx/proxy-headers.inc:/etc/nginx/conf.d/proxy-headers.inc:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      # Config validity only: the proxied app processes are host-side and
+      # legitimately down whenever a developer is not running them.
+      test: ["CMD", "nginx", "-t"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   redis-data:
