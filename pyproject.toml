@@ -46,5 +46,7 @@ exclude_lines = [
 ]
 
 [tool.bandit]
-exclude_dirs = ["backend/tests", ".venv", "node_modules"]
+# Both separators: bandit matches excluded paths as substrings, and the
+# discovered paths use "\" on Windows and "/" elsewhere.
+exclude_dirs = ["backend/tests", "backend\\tests", ".venv", "node_modules"]
 skips = ["B101"] # assert statements are the point in tests
