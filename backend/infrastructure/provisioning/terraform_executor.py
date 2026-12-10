@@ -11,9 +11,11 @@ owns status transitions and auditing around these calls.
 from __future__ import annotations
 
 import asyncio
+import functools
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -151,25 +153,42 @@ class TerraformExecutor:
         *args: str,
         allow_exit_codes: tuple[int, ...] = (0,),
     ) -> str:
-        env = {**os.environ, "TF_IN_AUTOMATION": "1", "TF_INPUT": "0"}
-        process = await asyncio.create_subprocess_exec(
-            binary,
-            *args,
-            cwd=workdir,
-            env=env,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
+        # Subprocess transports need the Proactor loop on Windows, but the
+        # app runs the Selector loop for psycopg - so the blocking call runs
+        # in a thread instead (works identically on Linux).
+        return await asyncio.to_thread(
+            functools.partial(self._run_sync, binary, workdir, args, allow_exit_codes)
         )
+
+    def _run_sync(
+        self,
+        binary: str,
+        workdir: Path,
+        args: tuple[str, ...],
+        allow_exit_codes: tuple[int, ...],
+    ) -> str:
+        env = {**os.environ, "TF_IN_AUTOMATION": "1", "TF_INPUT": "0"}
         try:
-            raw, _ = await asyncio.wait_for(process.communicate(), timeout=self._timeout_seconds)
-        except TimeoutError:
-            process.kill()
+            completed = subprocess.run(
+                [binary, *args],
+                cwd=workdir,
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=self._timeout_seconds,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
             raise TerraformExecutionError(
                 f"terraform {args[0]} timed out after {self._timeout_seconds}s"
             ) from None
-        output = raw.decode("utf-8", errors="replace")
-        if process.returncode not in allow_exit_codes:
+        except FileNotFoundError:
             raise TerraformExecutionError(
-                f"terraform {args[0]} failed (exit {process.returncode}): {output[-1500:]}"
+                f"terraform binary {binary!r} not found on PATH"
+            ) from None
+        output = completed.stdout.decode("utf-8", errors="replace")
+        if completed.returncode not in allow_exit_codes:
+            raise TerraformExecutionError(
+                f"terraform {args[0]} failed (exit {completed.returncode}): {output[-1500:]}"
             )
         return output
