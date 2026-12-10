@@ -193,8 +193,15 @@ export function fetchMe(accessToken?: string | null): Promise<User> {
 // Events and accounts (F2)
 // --------------------------------------------------------------------------------------
 
-export function listEvents(limit = 50, offset = 0): Promise<EventListPage> {
-  return request<EventListPage>(`/events?limit=${limit}&offset=${offset}`, {
+export function listEvents(
+  limit = 50,
+  offset = 0,
+  filters?: { severity?: Severity; source?: string },
+): Promise<EventListPage> {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (filters?.severity) params.set("severity", filters.severity);
+  if (filters?.source) params.set("source", filters.source);
+  return request<EventListPage>(`/events?${params.toString()}`, {
     method: "GET",
     headers: bearerHeaders(),
   });

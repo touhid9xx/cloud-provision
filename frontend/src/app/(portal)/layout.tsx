@@ -3,7 +3,15 @@
 import { useEffect, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Activity, Cloud, LayoutDashboard, Loader2, LogOut, Users } from "lucide-react";
+import {
+  Activity,
+  Cloud,
+  LayoutDashboard,
+  Loader2,
+  LogOut,
+  User as UserIcon,
+  Users,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,6 +74,13 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
             >
               <Activity className="size-4" />
               Events
+            </Link>
+            <Link
+              href="/account"
+              className="hover:bg-accent hover:text-accent-foreground flex items-center gap-2 rounded-md px-3 py-2"
+            >
+              <UserIcon className="size-4" />
+              Account
             </Link>
             {user.role === "admin" ? (
               <Link

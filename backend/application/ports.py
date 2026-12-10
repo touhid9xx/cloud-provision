@@ -15,7 +15,7 @@ from types import TracebackType
 from typing import Literal, Protocol
 from uuid import UUID
 
-from backend.domain.event import SecurityEvent
+from backend.domain.event import SecurityEvent, Severity
 from backend.domain.user import Role, User
 
 
@@ -42,11 +42,18 @@ class EventRepositoryPort(Protocol):
     ) -> SecurityEvent | None:
         """The already-stored event for a dedup key, or ``None``."""
 
-    async def list_recent(self, *, limit: int, offset: int) -> list[SecurityEvent]:
-        """Newest events first (by when they occurred), one page."""
+    async def list_recent(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        severity: Severity | None = None,
+        source: str | None = None,
+    ) -> list[SecurityEvent]:
+        """Newest events first (by when they occurred), one page, optionally filtered."""
 
-    async def count(self) -> int:
-        """How many events have been received in total."""
+    async def count(self, *, severity: Severity | None = None, source: str | None = None) -> int:
+        """How many events match the optional filters (all events when unset)."""
 
 
 class FindingRepositoryPort(Protocol):

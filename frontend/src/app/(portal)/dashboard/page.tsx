@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Activity, CalendarDays, Mail, Server } from "lucide-react";
+import { Activity, CalendarDays, Gauge, Mail, Server } from "lucide-react";
 
 import { SeverityBadge } from "@/components/events/severity-badge";
 import { Badge } from "@/components/ui/badge";
@@ -13,24 +13,48 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { listEvents, type SecurityEvent } from "@/lib/api";
+import { listEvents, type SecurityEvent, type Severity } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { describeApiError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
+
+const SEVERITY_ORDER: Severity[] = ["critical", "high", "medium", "low", "info"];
+
+const SEVERITY_BAR: Record<Severity, string> = {
+  critical: "bg-red-700",
+  high: "bg-red-500",
+  medium: "bg-amber-500",
+  low: "bg-stone-400",
+  info: "bg-stone-300",
+};
 
 export default function DashboardPage() {
   const { user } = useAuth();
   const [recent, setRecent] = useState<SecurityEvent[] | null>(null);
   const [total, setTotal] = useState<number | null>(null);
+  const [mix, setMix] = useState<Record<Severity, number> | null>(null);
+  const [mixFetched, setMixFetched] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    void listEvents(5, 0)
+    void listEvents(200, 0)
       .then((page) => {
         if (cancelled) return;
-        setRecent(page.events);
+        setRecent(page.events.slice(0, 5));
         setTotal(page.total);
+        const counts: Record<Severity, number> = {
+          critical: 0,
+          high: 0,
+          medium: 0,
+          low: 0,
+          info: 0,
+        };
+        for (const event of page.events) {
+          counts[event.severity] += 1;
+        }
+        setMix(counts);
+        setMixFetched(page.events.length);
       })
       .catch((caught: unknown) => {
         if (!cancelled) setError(describeApiError(caught));
@@ -157,6 +181,46 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Gauge className="size-4" />
+            Severity mix
+          </CardTitle>
+          <CardDescription>
+            {mix === null
+              ? "Across the latest received events"
+              : `Across the latest ${mixFetched} of ${total ?? 0} received events`}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-2.5">
+          {mix === null ? (
+            <p className="text-muted-foreground text-sm">Loading events…</p>
+          ) : mixFetched === 0 ? (
+            <p className="text-muted-foreground text-sm">No events to summarise yet.</p>
+          ) : (
+            SEVERITY_ORDER.map((severity) => {
+              const count = mix[severity];
+              const percent = Math.round((count / mixFetched) * 100);
+              return (
+                <div key={severity} className="flex items-center gap-3 text-sm">
+                  <span className="w-16 capitalize">{severity}</span>
+                  <div className="bg-secondary h-2.5 flex-1 overflow-hidden rounded-full">
+                    <div
+                      className={`${SEVERITY_BAR[severity]} h-full` }
+                      style={{ width: `${percent}%` }}
+                    />
+                  </div>
+                  <span className="text-muted-foreground w-20 text-right tabular-nums">
+                    {count} ({percent}%)
+                  </span>
+                </div>
+              );
+            })
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -23,6 +23,7 @@ from starlette.responses import JSONResponse
 from backend.application.ports import UnitOfWorkFactory
 from backend.application.use_cases.events import GetEvent, IngestEvent, ListEvents
 from backend.core.config import Settings
+from backend.domain.event import Severity
 from backend.domain.user import User
 from backend.interfaces.deps import (
     get_current_user,
@@ -82,8 +83,12 @@ async def list_events(
     uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    severity: Severity | None = Query(default=None),
+    source: str | None = Query(default=None, max_length=128),
 ) -> EventListResponse:
-    page = await ListEvents(uow_factory=uow_factory).execute(limit=limit, offset=offset)
+    page = await ListEvents(uow_factory=uow_factory).execute(
+        limit=limit, offset=offset, severity=severity, source=source
+    )
     return EventListResponse(
         events=[EventResponse.from_domain(event) for event in page.items],
         total=page.total,

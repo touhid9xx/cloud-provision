@@ -20,8 +20,14 @@ ignore = [
 ]
 
 [tool.ruff.lint.flake8-bugbear]
-# `Depends(...)` as a default argument is FastAPI's declared way of injecting.
-extend-immutable-calls = ["fastapi.Depends", "fastapi.params.Depends"]
+# `Depends(...)` / `Query(...)` as default arguments are FastAPI's declared
+# ways of injecting dependencies and declaring query parameters.
+extend-immutable-calls = [
+  "fastapi.Depends",
+  "fastapi.params.Depends",
+  "fastapi.Query",
+  "fastapi.params.Query",
+]
 
 [tool.mypy]
 python_version = "3.12"

@@ -104,12 +104,24 @@ class ListEvents:
     def __init__(self, *, uow_factory: UnitOfWorkFactory) -> None:
         self.uow_factory = uow_factory
 
-    async def execute(self, *, limit: int = 50, offset: int = 0) -> EventPage:
+    async def execute(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        severity: Severity | None = None,
+        source: str | None = None,
+    ) -> EventPage:
         if not 1 <= limit <= MAX_LIST_LIMIT:
             raise ValidationError(f"limit must be between 1 and {MAX_LIST_LIMIT}.")
         if offset < 0:
             raise ValidationError("offset must not be negative.")
+        normalized_source = source.strip() if source is not None else None
+        if normalized_source == "":
+            raise ValidationError("source filter must not be empty.")
         async with self.uow_factory() as uow:
-            items = await uow.events.list_recent(limit=limit, offset=offset)
-            total = await uow.events.count()
+            items = await uow.events.list_recent(
+                limit=limit, offset=offset, severity=severity, source=normalized_source
+            )
+            total = await uow.events.count(severity=severity, source=normalized_source)
         return EventPage(items=items, total=total, limit=limit, offset=offset)

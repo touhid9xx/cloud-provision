@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from backend.application.ports import ComponentHealth, HealthStatus
-from backend.domain.event import SecurityEvent
+from backend.domain.event import SecurityEvent, Severity
 from backend.domain.exceptions import ResourceNotFoundError
 from backend.domain.user import User
 
@@ -93,14 +93,34 @@ class FakeEventRepository:
         key = (tenant_id, source, external_id)
         return next((event for event in self.items if event.dedup_key() == key), None)
 
-    async def list_recent(self, *, limit: int, offset: int) -> list[SecurityEvent]:
+    async def list_recent(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        severity: Severity | None = None,
+        source: str | None = None,
+    ) -> list[SecurityEvent]:
+        matching = [
+            event
+            for event in self.items
+            if (severity is None or event.severity == severity)
+            and (source is None or event.source == source)
+        ]
         newest = sorted(
-            self.items, key=lambda event: (event.occurred_at, event.received_at), reverse=True
+            matching, key=lambda event: (event.occurred_at, event.received_at), reverse=True
         )
         return newest[offset : offset + limit]
 
-    async def count(self) -> int:
-        return len(self.items)
+    async def count(self, *, severity: Severity | None = None, source: str | None = None) -> int:
+        return len(
+            [
+                event
+                for event in self.items
+                if (severity is None or event.severity == severity)
+                and (source is None or event.source == source)
+            ]
+        )
 
 
 class FakeRepos:

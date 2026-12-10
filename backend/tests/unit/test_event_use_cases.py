@@ -125,3 +125,28 @@ async def test_list_rejects_out_of_range_paging(
 ) -> None:
     with pytest.raises(ValidationError):
         await ListEvents(uow_factory=_factory(uow)).execute(limit=limit, offset=offset)
+
+
+async def test_list_filters_by_severity_and_source(uow: FakeUnitOfWorkFactory) -> None:
+    await ingest(uow, external_id="evt-high", severity="high")
+    await ingest(uow, external_id="evt-low", severity="low")
+    await ingest(uow, external_id="evt-other", severity="high", source="cloudtrail")
+
+    high = await ListEvents(uow_factory=_factory(uow)).execute(severity="high")
+    assert high.total == 2
+    assert {event.external_id for event in high.items} == {"evt-high", "evt-other"}
+
+    guardduty = await ListEvents(uow_factory=_factory(uow)).execute(source=" guardduty ")
+    assert guardduty.total == 2
+
+    both = await ListEvents(uow_factory=_factory(uow)).execute(severity="high", source="cloudtrail")
+    assert both.total == 1
+    assert both.items[0].external_id == "evt-other"
+
+    unfiltered = await ListEvents(uow_factory=_factory(uow)).execute()
+    assert unfiltered.total == 3
+
+
+async def test_list_rejects_a_blank_source_filter(uow: FakeUnitOfWorkFactory) -> None:
+    with pytest.raises(ValidationError):
+        await ListEvents(uow_factory=_factory(uow)).execute(source="   ")

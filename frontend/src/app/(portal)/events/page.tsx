@@ -7,12 +7,20 @@ import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { SeverityBadge } from "@/components/events/severity-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { listEvents, type EventListPage } from "@/lib/api";
+import { Input } from "@/components/ui/input";
+import { listEvents, type EventListPage, type Severity } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { describeApiError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 
 const PAGE_SIZE = 10;
+
+const SEVERITY_OPTIONS: Array<Severity | "all"> = ["all", "critical", "high", "medium", "low", "info"];
+
+const selectClasses =
+  "flex h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+type AppliedFilters = { severity: Severity | "all"; source: string };
 
 export default function EventsPage() {
   const { user } = useAuth();
@@ -20,10 +28,16 @@ export default function EventsPage() {
   const [page, setPage] = useState<EventListPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [severitySelect, setSeveritySelect] = useState<Severity | "all">("all");
+  const [sourceInput, setSourceInput] = useState("");
+  const [applied, setApplied] = useState<AppliedFilters>({ severity: "all", source: "" });
 
   useEffect(() => {
     let cancelled = false;
-    void listEvents(PAGE_SIZE, offset)
+    void listEvents(PAGE_SIZE, offset, {
+      severity: applied.severity === "all" ? undefined : applied.severity,
+      source: applied.source || undefined,
+    })
       .then((result) => {
         if (cancelled) return;
         setPage(result);
@@ -38,13 +52,31 @@ export default function EventsPage() {
     return () => {
       cancelled = true;
     };
-  }, [offset]);
+  }, [offset, applied]);
 
   function goToPage(newOffset: number) {
     setOffset(newOffset);
     setPage(null);
     setLoading(true);
   }
+
+  function applyFilters() {
+    setApplied({ severity: severitySelect, source: sourceInput.trim() });
+    setOffset(0);
+    setPage(null);
+    setLoading(true);
+  }
+
+  function clearFilters() {
+    setSeveritySelect("all");
+    setSourceInput("");
+    setApplied({ severity: "all", source: "" });
+    setOffset(0);
+    setPage(null);
+    setLoading(true);
+  }
+
+  const filtering = applied.severity !== "all" || applied.source !== "";
 
   const canIngest = user?.role === "admin" || user?.role === "operator";
   const total = page?.total ?? 0;
@@ -68,6 +100,52 @@ export default function EventsPage() {
         ) : null}
       </div>
 
+      <form
+        className="flex flex-wrap items-end gap-3"
+        onSubmit={(formEvent) => {
+          formEvent.preventDefault();
+          applyFilters();
+        }}
+      >
+        <div className="grid gap-1.5">
+          <label htmlFor="severity-filter" className="text-sm font-medium">
+            Severity
+          </label>
+          <select
+            id="severity-filter"
+            className={`${selectClasses} w-40`}
+            value={severitySelect}
+            onChange={(event) => setSeveritySelect(event.target.value as Severity | "all")}
+          >
+            {SEVERITY_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {option === "all" ? "All severities" : option}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="grid gap-1.5">
+          <label htmlFor="source-filter" className="text-sm font-medium">
+            Source
+          </label>
+          <Input
+            id="source-filter"
+            className="w-48"
+            placeholder="guardduty"
+            value={sourceInput}
+            onChange={(event) => setSourceInput(event.target.value)}
+          />
+        </div>
+        <Button type="submit" variant="outline">
+          Filter
+        </Button>
+        {filtering ? (
+          <Button type="button" variant="ghost" onClick={clearFilters}>
+            Clear filters
+          </Button>
+        ) : null}
+      </form>
+
       {error ? (
         <p
           role="alert"
@@ -82,7 +160,7 @@ export default function EventsPage() {
       ) : page && page.events.length === 0 ? (
         <Card>
           <CardContent className="text-muted-foreground py-8 text-center text-sm">
-            No events received yet.
+            {filtering ? "No events match these filters." : "No events received yet."}
             {canIngest ? (
               <>
                 {" "}

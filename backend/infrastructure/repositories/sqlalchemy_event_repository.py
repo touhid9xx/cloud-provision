@@ -44,17 +44,31 @@ class SqlAlchemyEventRepository:
         model = result.scalar_one_or_none()
         return _to_domain(model) if model is not None else None
 
-    async def list_recent(self, *, limit: int, offset: int) -> list[SecurityEvent]:
-        result = await self._session.execute(
-            select(EventModel)
-            .order_by(EventModel.occurred_at.desc(), EventModel.received_at.desc())
-            .limit(limit)
-            .offset(offset)
+    async def list_recent(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        severity: Severity | None = None,
+        source: str | None = None,
+    ) -> list[SecurityEvent]:
+        statement = select(EventModel).order_by(
+            EventModel.occurred_at.desc(), EventModel.received_at.desc()
         )
+        if severity is not None:
+            statement = statement.where(EventModel.severity == severity)
+        if source is not None:
+            statement = statement.where(EventModel.source == source)
+        result = await self._session.execute(statement.limit(limit).offset(offset))
         return [_to_domain(model) for model in result.scalars().all()]
 
-    async def count(self) -> int:
-        result = await self._session.execute(select(func.count(EventModel.id)))
+    async def count(self, *, severity: Severity | None = None, source: str | None = None) -> int:
+        statement = select(func.count(EventModel.id))
+        if severity is not None:
+            statement = statement.where(EventModel.severity == severity)
+        if source is not None:
+            statement = statement.where(EventModel.source == source)
+        result = await self._session.execute(statement)
         return int(result.scalar_one())
 
 

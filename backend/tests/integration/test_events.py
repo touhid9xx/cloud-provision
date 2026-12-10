@@ -129,6 +129,27 @@ async def test_an_unknown_severity_is_a_validation_error(client: httpx.AsyncClie
     assert response.json()["error"]["code"] == "invalid_request"
 
 
+async def test_list_filters_by_severity_and_source(client: httpx.AsyncClient) -> None:
+    admin = await tokens_for(client, ADMIN_EMAIL)
+    await client.post(f"{API}/events", json=EVENT_PAYLOAD, headers=admin)
+    await client.post(
+        f"{API}/events",
+        json={**EVENT_PAYLOAD, "external_id": "evt-low-1", "severity": "low", "source": "other"},
+        headers=admin,
+    )
+
+    high = await client.get(f"{API}/events?severity=high", headers=admin)
+    low_other = await client.get(f"{API}/events?severity=low&source=other", headers=admin)
+    bogus = await client.get(f"{API}/events?severity=catastrophic", headers=admin)
+
+    assert high.status_code == 200
+    assert high.json()["total"] == 1
+    assert low_other.json()["total"] == 1
+    assert low_other.json()["events"][0]["external_id"] == "evt-low-1"
+    assert bogus.status_code == 422
+    assert bogus.json()["error"]["code"] == "invalid_request"
+
+
 async def test_a_naive_timestamp_is_refused_by_the_domain(client: httpx.AsyncClient) -> None:
     admin = await tokens_for(client, ADMIN_EMAIL)
 

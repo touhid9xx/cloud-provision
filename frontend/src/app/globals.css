@@ -2,43 +2,48 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Kashmiri Apple Red (F3): deep Himalayan apple crimson on warm ivory, with a
+ * harvest-gold warmth in the neutrals. Destructive is a burnt orange-red so
+ * error/severity colours stay distinct from the brand red.
+ */
 :root {
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --background: oklch(0.984 0.006 85);
+  --foreground: oklch(0.272 0.018 28);
+  --card: oklch(1 0.002 85);
+  --card-foreground: oklch(0.272 0.018 28);
+  --primary: oklch(0.512 0.215 27.5);
+  --primary-foreground: oklch(0.99 0.004 85);
+  --secondary: oklch(0.954 0.016 32);
+  --secondary-foreground: oklch(0.36 0.05 27);
+  --muted: oklch(0.962 0.01 70);
+  --muted-foreground: oklch(0.535 0.028 32);
+  --accent: oklch(0.95 0.03 24);
+  --accent-foreground: oklch(0.36 0.07 27);
+  --destructive: oklch(0.575 0.215 36);
+  --border: oklch(0.905 0.014 40);
+  --input: oklch(0.885 0.016 40);
+  --ring: oklch(0.58 0.17 27);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --background: oklch(0.205 0.022 27);
+  --foreground: oklch(0.97 0.008 80);
+  --card: oklch(0.255 0.024 27);
+  --card-foreground: oklch(0.97 0.008 80);
+  --primary: oklch(0.63 0.2 27.5);
+  --primary-foreground: oklch(0.18 0.03 27);
+  --secondary: oklch(0.31 0.03 27);
+  --secondary-foreground: oklch(0.96 0.01 80);
+  --muted: oklch(0.3 0.025 27);
+  --muted-foreground: oklch(0.74 0.02 35);
+  --accent: oklch(0.33 0.035 27);
+  --accent-foreground: oklch(0.96 0.01 80);
+  --destructive: oklch(0.66 0.2 36);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 18%);
+  --ring: oklch(0.66 0.16 27);
 }
 
 @theme inline {
@@ -72,5 +77,14 @@
     @apply bg-background text-foreground;
     font-family:
       ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    /* A whisper of orchard light: apple-red wash top-left, harvest tint top-right. */
+    background-image:
+      radial-gradient(1100px 480px at 12% -12%, color-mix(in oklch, var(--primary) 9%, transparent), transparent),
+      radial-gradient(900px 420px at 88% -8%, color-mix(in oklch, var(--accent) 70%, transparent), transparent);
+    background-attachment: fixed;
+  }
+  ::selection {
+    background: var(--primary);
+    color: var(--primary-foreground);
   }
 }
