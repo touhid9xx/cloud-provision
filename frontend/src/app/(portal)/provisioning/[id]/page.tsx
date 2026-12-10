@@ -3,13 +3,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Archive, ArrowLeft, Check, Loader2 } from "lucide-react";
+import { Archive, ArrowLeft, Check, Loader2, Rocket } from "lucide-react";
 
 import { RequestStatusBadge } from "@/components/provisioning/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   decideProvisioningRequest,
+  executeProvisioningRequest,
   getProvisioningRequest,
   type ProvisioningRequest,
 } from "@/lib/api";
@@ -38,6 +39,8 @@ export default function ProvisioningRequestDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<Decision | null>(null);
   const [decideError, setDecideError] = useState<string | null>(null);
+  const [executing, setExecuting] = useState(false);
+  const [execError, setExecError] = useState<string | null>(null);
   const isAdmin = user?.role === "admin";
 
   useEffect(() => {
@@ -56,6 +59,19 @@ export default function ProvisioningRequestDetailPage() {
       cancelled = true;
     };
   }, [params.id]);
+
+  async function executeNow() {
+    if (!request) return;
+    setExecuting(true);
+    setExecError(null);
+    try {
+      setRequest(await executeProvisioningRequest(request.id));
+    } catch (caught) {
+      setExecError(describeApiError(caught));
+    } finally {
+      setExecuting(false);
+    }
+  }
 
   async function decide(decision: Decision) {
     if (!request) return;
@@ -176,6 +192,77 @@ export default function ProvisioningRequestDetailPage() {
               </CardContent>
             </Card>
           ) : null}
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Execution</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-3">
+              {execError ? (
+                <p
+                  role="alert"
+                  className="border-destructive/40 bg-destructive/10 text-destructive rounded-md border px-3 py-2 text-sm"
+                >
+                  {execError}
+                </p>
+              ) : null}
+              {request.status === "approved" ? (
+                isAdmin ? (
+                  <>
+                    <p className="text-muted-foreground text-sm">
+                      Runs Terraform plan + apply against the local AWS emulator (Floci).
+                      Takes a minute or two on first run while the provider downloads.
+                    </p>
+                    <Button className="w-fit" onClick={executeNow} disabled={executing}>
+                      {executing ? <Loader2 className="animate-spin" /> : <Rocket />}
+                      {executing ? "Executing via Terraform…" : "Execute via Terraform"}
+                    </Button>
+                  </>
+                ) : (
+                  <p className="text-muted-foreground text-sm">
+                    Approved — an admin can execute this request via Terraform.
+                  </p>
+                )
+              ) : request.status === "executing" ? (
+                <p className="text-muted-foreground flex items-center gap-2 text-sm">
+                  <Loader2 className="size-4 animate-spin" />
+                  Execution in progress…
+                </p>
+              ) : request.status === "executed" ? (
+                <>
+                  <p className="text-sm font-medium">
+                    Executed successfully
+                    {request.execution_finished_at
+                      ? ` · finished ${formatDateTime(request.execution_finished_at)}`
+                      : ""}
+                  </p>
+                  {request.execution_output ? (
+                    <pre className="bg-secondary/50 max-h-64 overflow-auto rounded-md p-4 text-xs">
+                      {request.execution_output}
+                    </pre>
+                  ) : null}
+                </>
+              ) : request.status === "failed" ? (
+                <>
+                  <p
+                    role="alert"
+                    className="border-destructive/40 bg-destructive/10 text-destructive rounded-md border px-3 py-2 text-sm"
+                  >
+                    Execution failed: {request.failure_reason ?? "unknown error"}
+                  </p>
+                  {request.execution_output ? (
+                    <pre className="bg-secondary/50 max-h-64 overflow-auto rounded-md p-4 text-xs">
+                      {request.execution_output}
+                    </pre>
+                  ) : null}
+                </>
+              ) : (
+                <p className="text-muted-foreground text-sm">
+                  Execution unlocks after an admin approves this request.
+                </p>
+              )}
+            </CardContent>
+          </Card>
 
           <Card>
             <CardHeader>

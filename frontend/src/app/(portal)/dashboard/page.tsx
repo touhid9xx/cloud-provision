@@ -49,6 +49,7 @@ export default function DashboardPage() {
   const [findingsError, setFindingsError] = useState<string | null>(null);
   const [pendingRequests, setPendingRequests] = useState<ProvisioningRequest[] | null>(null);
   const [pendingTotal, setPendingTotal] = useState<number | null>(null);
+  const [executedTotal, setExecutedTotal] = useState<number | null>(null);
   const [requestsError, setRequestsError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -90,6 +91,11 @@ export default function DashboardPage() {
       .catch((caught: unknown) => {
         if (!cancelled) setRequestsError(describeApiError(caught));
       });
+    void listProvisioningRequests("executed", 1, 0)
+      .then((page) => {
+        if (!cancelled) setExecutedTotal(page.total);
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -269,7 +275,9 @@ export default function DashboardPage() {
             <CardDescription>
               {pendingTotal === null
                 ? "Requests awaiting approval"
-                : `${pendingTotal} awaiting approval`}
+                : executedTotal === null
+                  ? `${pendingTotal} awaiting approval`
+                  : `${pendingTotal} awaiting approval · ${executedTotal} executed`}
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm">

@@ -351,7 +351,13 @@ export function listAudit(limit = 50, offset = 0): Promise<AuditListPage> {
 // Provisioning intake and escalations (F7)
 // --------------------------------------------------------------------------------------
 
-export type RequestStatus = "pending_approval" | "approved" | "rejected";
+export type RequestStatus =
+  | "pending_approval"
+  | "approved"
+  | "rejected"
+  | "executing"
+  | "executed"
+  | "failed";
 
 export type EscalationStatus = FindingStatus;
 
@@ -368,6 +374,10 @@ export interface ProvisioningRequest {
   created_at: string;
   decided_by: string | null;
   decided_at: string | null;
+  execution_started_at: string | null;
+  execution_finished_at: string | null;
+  execution_output: string | null;
+  failure_reason: string | null;
 }
 
 export interface ProvisioningListPage {
@@ -436,6 +446,15 @@ export function createProvisioningRequest(
 export function getProvisioningRequest(requestId: string): Promise<ProvisioningRequest> {
   return request<ProvisioningRequest>(`/provisioning/requests/${requestId}`, {
     method: "GET",
+    headers: bearerHeaders(),
+  });
+}
+
+export function executeProvisioningRequest(
+  requestId: string,
+): Promise<ProvisioningRequest> {
+  return request<ProvisioningRequest>(`/provisioning/requests/${requestId}/execute`, {
+    method: "POST",
     headers: bearerHeaders(),
   });
 }

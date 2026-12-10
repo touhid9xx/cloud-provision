@@ -20,7 +20,10 @@ const PAGE_SIZE = 10;
 const STATUS_OPTIONS: Array<{ value: RequestStatus; label: string }> = [
   { value: "pending_approval", label: "Pending approval" },
   { value: "approved", label: "Approved" },
+  { value: "executing", label: "Executing" },
+  { value: "executed", label: "Executed" },
   { value: "rejected", label: "Rejected" },
+  { value: "failed", label: "Failed" },
 ];
 
 type AppliedFilters = { status: RequestStatus; q: string };
