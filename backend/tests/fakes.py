@@ -234,9 +234,8 @@ class FakeAuditRepository:
     async def list_recent(self, *, limit: int, offset: int) -> list[AuditEntry]:
         # Stable sort over reversed insertion order: entries sharing a clock
         # tick (coarse Windows timer) still list latest-action first.
-        newest = sorted(
-            reversed(self.items), key=lambda entry: entry.created_at, reverse=True
-        )
+        latest_first = list(reversed(self.items))
+        newest = sorted(latest_first, key=lambda entry: entry.created_at, reverse=True)
         return newest[offset : offset + limit]
 
     async def count(self) -> int:
