@@ -16,6 +16,8 @@
 # ``LoginRequest`` does not exist - /openapi.json would fail to build. Real
 # annotation objects survive that, so every annotation here is evaluated now.
 
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, Request, Response, status
 
 from backend.application.ports import (
@@ -24,11 +26,14 @@ from backend.application.ports import (
     UnitOfWorkFactory,
 )
 from backend.application.use_cases.auth import (
+    ActivateUser,
+    DisableUser,
     ListUsers,
     LoginUser,
     LogoutUser,
     RefreshTokens,
     RegisterUser,
+    SetUserRole,
 )
 from backend.domain.user import User
 from backend.interfaces.deps import (
@@ -44,6 +49,7 @@ from backend.interfaces.schemas.auth import (
     LogoutRequest,
     RefreshRequest,
     RegisterRequest,
+    SetRoleRequest,
     TokenResponse,
     UserListResponse,
     UserResponse,
@@ -142,3 +148,50 @@ async def list_users(
 ) -> UserListResponse:
     users = await ListUsers(uow_factory=uow_factory).execute()
     return UserListResponse(users=[UserResponse.from_domain(account) for account in users])
+
+
+@router.post(
+    "/auth/users/{user_id}/role",
+    response_model=UserResponse,
+    summary="Assign a role to an account (admin only)",
+)
+async def set_user_role(
+    user_id: UUID,
+    payload: SetRoleRequest,
+    admin: User = Depends(_admin_required),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+) -> UserResponse:
+    updated = await SetUserRole(uow_factory=uow_factory).execute(
+        actor_id=admin.id, user_id=user_id, role=payload.role
+    )
+    return UserResponse.from_domain(updated)
+
+
+@router.post(
+    "/auth/users/{user_id}/disable",
+    response_model=UserResponse,
+    summary="Disable an account (admin only)",
+)
+async def disable_user(
+    user_id: UUID,
+    admin: User = Depends(_admin_required),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+) -> UserResponse:
+    updated = await DisableUser(uow_factory=uow_factory).execute(actor_id=admin.id, user_id=user_id)
+    return UserResponse.from_domain(updated)
+
+
+@router.post(
+    "/auth/users/{user_id}/activate",
+    response_model=UserResponse,
+    summary="Re-enable an account (admin only)",
+)
+async def activate_user(
+    user_id: UUID,
+    admin: User = Depends(_admin_required),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+) -> UserResponse:
+    updated = await ActivateUser(uow_factory=uow_factory).execute(
+        actor_id=admin.id, user_id=user_id
+    )
+    return UserResponse.from_domain(updated)

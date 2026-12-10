@@ -506,3 +506,42 @@ export function moveEscalation(
     body: JSON.stringify({ status }),
   });
 }
+
+// --------------------------------------------------------------------------------------
+// Advisory and account administration (F9)
+// --------------------------------------------------------------------------------------
+
+export interface AdvisorySuggestion {
+  event_id: string;
+  model: string;
+  suggestion: string;
+}
+
+export function getAdvisory(eventId: string): Promise<AdvisorySuggestion> {
+  return request<AdvisorySuggestion>(`/events/${eventId}/advisory`, {
+    method: "POST",
+    headers: bearerHeaders(),
+  });
+}
+
+export function setUserRole(userId: string, role: User["role"]): Promise<User> {
+  return request<User>(`/auth/users/${userId}/role`, {
+    method: "POST",
+    headers: bearerHeaders(),
+    body: JSON.stringify({ role }),
+  });
+}
+
+export function disableUser(userId: string): Promise<User> {
+  return request<User>(`/auth/users/${userId}/disable`, {
+    method: "POST",
+    headers: bearerHeaders(),
+  });
+}
+
+export function activateUser(userId: string): Promise<User> {
+  return request<User>(`/auth/users/${userId}/activate`, {
+    method: "POST",
+    headers: bearerHeaders(),
+  });
+}

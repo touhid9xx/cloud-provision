@@ -12,9 +12,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   ApiError,
+  getAdvisory,
   getEnrichment,
   getEvent,
   triggerEnrichment,
+  type AdvisorySuggestion,
   type Enrichment,
   type Finding,
   type SecurityEvent,
@@ -48,6 +50,9 @@ export default function EventDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [enrichState, setEnrichState] = useState<EnrichState>({ kind: "loading" });
   const [triggering, setTriggering] = useState(false);
+  const [advisory, setAdvisory] = useState<AdvisorySuggestion | null>(null);
+  const [advisoryBusy, setAdvisoryBusy] = useState(false);
+  const [advisoryNote, setAdvisoryNote] = useState<string | null>(null);
   const canEnrich = user?.role === "admin" || user?.role === "operator";
 
   useEffect(() => {
@@ -91,6 +96,25 @@ export default function EventDetailPage() {
       cancelled = true;
     };
   }, [params.id]);
+
+  async function askAdvisor() {
+    setAdvisoryBusy(true);
+    setAdvisoryNote(null);
+    try {
+      setAdvisory(await getAdvisory(params.id));
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.code === "advisory_unavailable") {
+        setAdvisoryNote(
+          "The advisory LLM is unavailable right now (disabled or upstream error) — deterministic enrichment above still stands.",
+        );
+        setAdvisory(null);
+      } else {
+        setAdvisoryNote(describeApiError(caught));
+      }
+    } finally {
+      setAdvisoryBusy(false);
+    }
+  }
 
   async function enrichNow() {
     setTriggering(true);
@@ -232,6 +256,51 @@ export default function EventDetailPage() {
                       No finding — the risk score stayed below the threshold.
                     </p>
                   )}
+                  <div className="grid gap-2 border-t pt-3">
+                    {advisory ? (
+                      <>
+                        <div className="bg-secondary/50 rounded-md p-3 text-sm whitespace-pre-wrap">
+                          {advisory.suggestion}
+                        </div>
+                        <p className="text-muted-foreground flex items-center justify-between text-xs">
+                          <span>
+                            Model: <span className="font-mono">{advisory.model}</span>
+                          </span>
+                          <button
+                            type="button"
+                            className="text-primary font-medium underline-offset-4 hover:underline"
+                            onClick={askAdvisor}
+                            disabled={advisoryBusy}
+                          >
+                            Ask again
+                          </button>
+                        </p>
+                      </>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={askAdvisor}
+                          disabled={advisoryBusy}
+                        >
+                          {advisoryBusy ? (
+                            <Loader2 className="animate-spin" />
+                          ) : (
+                            <Sparkles />
+                          )}
+                          Ask the advisory LLM
+                        </Button>
+                        {advisoryNote ? (
+                          <span className="text-muted-foreground text-xs">{advisoryNote}</span>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">
+                            Optional second opinion; never blocks triage.
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </>
               ) : (
                 <div className="grid gap-3">

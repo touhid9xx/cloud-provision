@@ -5,8 +5,15 @@ import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { listUsers, type User } from "@/lib/api";
+import {
+  activateUser,
+  disableUser,
+  listUsers,
+  setUserRole,
+  type User,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { describeApiError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
@@ -16,6 +23,41 @@ export default function UsersPage() {
   const [users, setUsers] = useState<User[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  function replaceAccount(updated: User) {
+    setUsers((current) =>
+      current ? current.map((account) => (account.id === updated.id ? updated : account)) : current,
+    );
+  }
+
+  async function changeRole(account: User, role: User["role"]) {
+    setBusyId(account.id);
+    setError(null);
+    try {
+      replaceAccount(await setUserRole(account.id, role));
+    } catch (caught) {
+      setError(describeApiError(caught));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function toggleActive(account: User) {
+    setBusyId(account.id);
+    setError(null);
+    try {
+      replaceAccount(
+        account.is_active
+          ? await disableUser(account.id)
+          : await activateUser(account.id),
+      );
+    } catch (caught) {
+      setError(describeApiError(caught));
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   const isAdmin = user?.role === "admin";
 
@@ -84,7 +126,8 @@ export default function UsersPage() {
                   <th className="py-2 pr-4 font-medium">Email</th>
                   <th className="py-2 pr-4 font-medium">Role</th>
                   <th className="py-2 pr-4 font-medium">Status</th>
-                  <th className="py-2 font-medium">Member since</th>
+                  <th className="py-2 pr-4 font-medium">Member since</th>
+                  <th className="py-2 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -97,8 +140,46 @@ export default function UsersPage() {
                       </Badge>
                     </td>
                     <td className="py-2.5 pr-4">{account.is_active ? "Active" : "Disabled"}</td>
-                    <td className="text-muted-foreground py-2.5">
+                    <td className="text-muted-foreground py-2.5 pr-4">
                       {formatDateTime(account.created_at)}
+                    </td>
+                    <td className="py-2.5">
+                      <span className="flex items-center gap-2">
+                        <label className="sr-only" htmlFor={`role-${account.id}`}>
+                          Role for {account.email}
+                        </label>
+                        <select
+                          id={`role-${account.id}`}
+                          className="h-8 rounded-md border border-input bg-transparent px-2 text-xs shadow-sm focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50"
+                          value={account.role}
+                          disabled={busyId === account.id || account.id === user?.id}
+                          title={
+                            account.id === user?.id
+                              ? "You cannot change your own role"
+                              : undefined
+                          }
+                          onChange={(event) =>
+                            changeRole(account, event.target.value as User["role"])
+                          }
+                        >
+                          <option value="admin">admin</option>
+                          <option value="operator">operator</option>
+                          <option value="viewer">viewer</option>
+                        </select>
+                        <Button
+                          variant={account.is_active ? "outline" : "default"}
+                          size="sm"
+                          disabled={busyId === account.id || account.id === user?.id}
+                          title={
+                            account.id === user?.id
+                              ? "You cannot disable your own account"
+                              : undefined
+                          }
+                          onClick={() => toggleActive(account)}
+                        >
+                          {account.is_active ? "Disable" : "Activate"}
+                        </Button>
+                      </span>
                     </td>
                   </tr>
                 ))}

@@ -10,23 +10,28 @@ from __future__ import annotations
 
 from datetime import timedelta
 from typing import cast
+from uuid import uuid4
 
 import pytest
 
 from backend.application.ports import UnitOfWorkFactory
 from backend.application.use_cases.auth import (
+    ActivateUser,
+    DisableUser,
     GetCurrentUser,
     ListUsers,
     LoginUser,
     LogoutUser,
     RefreshTokens,
     RegisterUser,
+    SetUserRole,
     TokenPair,
 )
 from backend.domain.exceptions import (
     EmailTakenError,
     InactiveUserError,
     InvalidCredentialsError,
+    ResourceNotFoundError,
     TokenInvalidError,
     TokenRevokedError,
     ValidationError,
@@ -323,3 +328,58 @@ async def test_list_users_returns_the_accounts_oldest_first(
     users = await ListUsers(uow_factory=_factory(uow)).execute()
 
     assert [account.email for account in users] == ["first@example.com", "second@example.com"]
+
+
+# --------------------------------------------------------------------------------------
+# Account administration (F9)
+# --------------------------------------------------------------------------------------
+async def test_admin_can_change_a_role_with_audit(uow: FakeUnitOfWorkFactory) -> None:
+    admin = await register(uow)
+    viewer = await register(uow, OTHER_EMAIL)
+
+    updated = await SetUserRole(uow_factory=_factory(uow)).execute(
+        actor_id=admin.id, user_id=viewer.id, role="operator"
+    )
+
+    assert updated.role == "operator"
+    assert uow.repos.audit.items[-1].action == "user.role_changed"
+
+
+async def test_an_admin_cannot_change_their_own_role(uow: FakeUnitOfWorkFactory) -> None:
+    admin = await register(uow)
+
+    with pytest.raises(ValidationError):
+        await SetUserRole(uow_factory=_factory(uow)).execute(
+            actor_id=admin.id, user_id=admin.id, role="viewer"
+        )
+
+
+async def test_disable_blocks_login_and_activate_restores_it(
+    uow: FakeUnitOfWorkFactory,
+) -> None:
+    admin = await register(uow)
+    viewer = await register(uow, OTHER_EMAIL)
+    await DisableUser(uow_factory=_factory(uow)).execute(actor_id=admin.id, user_id=viewer.id)
+
+    with pytest.raises(InactiveUserError):
+        await make_login(uow).execute(email=OTHER_EMAIL, password=PASSWORD)
+
+    await ActivateUser(uow_factory=_factory(uow)).execute(actor_id=admin.id, user_id=viewer.id)
+    pair = await make_login(uow).execute(email=OTHER_EMAIL, password=PASSWORD)
+    assert pair.access_token
+
+
+async def test_an_admin_cannot_disable_themselves(uow: FakeUnitOfWorkFactory) -> None:
+    admin = await register(uow)
+
+    with pytest.raises(ValidationError):
+        await DisableUser(uow_factory=_factory(uow)).execute(actor_id=admin.id, user_id=admin.id)
+
+
+async def test_administering_a_missing_account_is_not_found(
+    uow: FakeUnitOfWorkFactory,
+) -> None:
+    admin = await register(uow)
+
+    with pytest.raises(ResourceNotFoundError):
+        await DisableUser(uow_factory=_factory(uow)).execute(actor_id=admin.id, user_id=uuid4())

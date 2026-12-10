@@ -81,6 +81,12 @@ class UserResponse(BaseModel):
         )
 
 
+class SetRoleRequest(BaseModel):
+    """An admin assigning a role to an account."""
+
+    role: Role
+
+
 class UserListResponse(BaseModel):
     """Every account, oldest first."""
 

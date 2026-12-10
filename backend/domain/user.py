@@ -8,7 +8,7 @@ address looks like.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
@@ -86,6 +86,16 @@ class User:
             created_at=self.created_at,
             updated_at=datetime.now(UTC),
         )
+
+    def activate(self) -> User:
+        """Return the same account switched back on (refresh token stays revoked)."""
+        return replace(self, is_active=True, updated_at=datetime.now(UTC))
+
+    def with_role(self, role: Role) -> User:
+        """Return the same account holding ``role``."""
+        if role not in ROLES:
+            raise ValidationError(f"{role!r} is not a role the portal recognises.")
+        return replace(self, role=role, updated_at=datetime.now(UTC))
 
     def with_refresh_token(self, jti: UUID, expires_at: datetime) -> User:
         """Return the account holding ``jti`` as its only valid refresh token.

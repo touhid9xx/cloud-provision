@@ -21,10 +21,12 @@ from backend.application.ports import (
     TokenServicePort,
     UnitOfWorkFactory,
 )
+from backend.domain.audit import AuditEntry
 from backend.domain.exceptions import (
     EmailTakenError,
     InactiveUserError,
     InvalidCredentialsError,
+    ResourceNotFoundError,
     TokenError,
     TokenInvalidError,
     TokenRevokedError,
@@ -208,6 +210,96 @@ class ListUsers:
         async with self.uow_factory() as uow:
             users = await uow.users.all()
         return sorted(users, key=lambda account: account.created_at)
+
+
+@dataclass(slots=True)
+class SetUserRole:
+    """Change an account's role (admin-guarded at the route, audited here).
+
+    An admin cannot change their own role - demoting yourself is how portals
+    lock everyone out. Re-setting the current role is an idempotent no-op.
+    """
+
+    uow_factory: UnitOfWorkFactory
+
+    async def execute(self, *, actor_id: UUID, user_id: UUID, role: Role) -> User:
+        if actor_id == user_id:
+            raise ValidationError("You cannot change your own role.")
+        async with self.uow_factory() as uow:
+            target = await uow.users.by_id(user_id)
+            if target is None:
+                raise ResourceNotFoundError(f"Account {user_id} does not exist.")
+            if target.role == role:
+                return target
+            updated = target.with_role(role)
+            await uow.users.update(updated)
+            await uow.audit.add(
+                AuditEntry.create(
+                    actor_id=actor_id,
+                    action="user.role_changed",
+                    subject_type="user",
+                    subject_id=user_id,
+                    details={"from_role": target.role, "to_role": role},
+                )
+            )
+            await uow.commit()
+        return updated
+
+
+@dataclass(slots=True)
+class DisableUser:
+    """Disable an account (its refresh token dies with it, per the domain)."""
+
+    uow_factory: UnitOfWorkFactory
+
+    async def execute(self, *, actor_id: UUID, user_id: UUID) -> User:
+        if actor_id == user_id:
+            raise ValidationError("You cannot disable your own account.")
+        async with self.uow_factory() as uow:
+            target = await uow.users.by_id(user_id)
+            if target is None:
+                raise ResourceNotFoundError(f"Account {user_id} does not exist.")
+            if not target.is_active:
+                return target
+            updated = target.disable()
+            await uow.users.update(updated)
+            await uow.audit.add(
+                AuditEntry.create(
+                    actor_id=actor_id,
+                    action="user.disabled",
+                    subject_type="user",
+                    subject_id=user_id,
+                )
+            )
+            await uow.commit()
+        return updated
+
+
+@dataclass(slots=True)
+class ActivateUser:
+    """Re-enable a disabled account (it must sign in again for new tokens)."""
+
+    uow_factory: UnitOfWorkFactory
+
+    async def execute(self, *, actor_id: UUID, user_id: UUID) -> User:
+        async with self.uow_factory() as uow:
+            target = await uow.users.by_id(user_id)
+            if target is None:
+                raise ResourceNotFoundError(f"Account {user_id} does not exist.")
+            if target.is_active:
+                return target
+            updated = target.activate()
+            await uow.users.update(updated)
+            await uow.audit.add(
+                AuditEntry.create(
+                    actor_id=actor_id,
+                    action="user.activated",
+                    subject_type="user",
+                    subject_id=user_id,
+                )
+            )
+            await uow.commit()
+        return updated
 
 
 def _pair(tokens: TokenServicePort, user: User, jti: UUID) -> TokenPair:

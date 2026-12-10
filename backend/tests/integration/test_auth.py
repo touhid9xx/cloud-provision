@@ -273,3 +273,70 @@ async def test_login_stops_after_five_attempts_per_minute(client: httpx.AsyncCli
     assert blocked.status_code == 429
     assert blocked.json()["error"]["code"] == "rate_limited"
     assert still_registering.status_code == 201
+
+
+# --------------------------------------------------------------------------------------
+# Account administration (F9)
+# --------------------------------------------------------------------------------------
+async def tokens_for(client: httpx.AsyncClient, email: str) -> dict[str, str]:
+    await register(client, email)
+    return bearer(await login(client, email))
+
+
+async def _account_id(client: httpx.AsyncClient, headers: dict[str, str], email: str) -> str:
+    users = await client.get(f"{API}/users", headers=headers)
+    assert users.status_code == 200, users.text
+    return str(next(a["id"] for a in users.json()["users"] if a["email"] == email))
+
+
+async def test_admin_can_change_roles_and_toggle_activation(
+    client: httpx.AsyncClient,
+) -> None:
+    admin = await tokens_for(client, ADMIN_EMAIL)
+    await tokens_for(client, VIEWER_EMAIL)
+    viewer_id = await _account_id(client, admin, VIEWER_EMAIL)
+
+    roled = await client.post(
+        f"{API}/users/{viewer_id}/role", json={"role": "operator"}, headers=admin
+    )
+    disabled = await client.post(f"{API}/users/{viewer_id}/disable", headers=admin)
+    login_disabled = await client.post(
+        f"{API}/login", json={"email": VIEWER_EMAIL, "password": PASSWORD}
+    )
+    activated = await client.post(f"{API}/users/{viewer_id}/activate", headers=admin)
+    login_back = await client.post(
+        f"{API}/login", json={"email": VIEWER_EMAIL, "password": PASSWORD}
+    )
+
+    assert roled.status_code == 200
+    assert roled.json()["role"] == "operator"
+    assert disabled.json()["is_active"] is False
+    assert login_disabled.status_code == 403
+    assert login_disabled.json()["error"]["code"] == "inactive_user"
+    assert activated.json()["is_active"] is True
+    assert login_back.status_code == 200
+
+
+async def test_admin_cannot_demote_or_disable_themselves(client: httpx.AsyncClient) -> None:
+    admin = await tokens_for(client, ADMIN_EMAIL)
+    admin_id = await _account_id(client, admin, ADMIN_EMAIL)
+
+    role = await client.post(f"{API}/users/{admin_id}/role", json={"role": "viewer"}, headers=admin)
+    disabled = await client.post(f"{API}/users/{admin_id}/disable", headers=admin)
+
+    assert role.status_code == 422
+    assert role.json()["error"]["code"] == "validation_error"
+    assert disabled.status_code == 422
+
+
+async def test_viewer_cannot_administer_accounts(client: httpx.AsyncClient) -> None:
+    await tokens_for(client, ADMIN_EMAIL)
+    viewer = await tokens_for(client, VIEWER_EMAIL)
+    viewer_id = await _account_id(client, await tokens_for(client, ADMIN_EMAIL), VIEWER_EMAIL)
+
+    response = await client.post(
+        f"{API}/users/{viewer_id}/role", json={"role": "admin"}, headers=viewer
+    )
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "forbidden"
