@@ -15,7 +15,7 @@ import functools
 import os
 import re
 import shutil
-import subprocess
+import subprocess  # nosec B404
 import tempfile
 from pathlib import Path
 
@@ -167,9 +167,20 @@ class TerraformExecutor:
         args: tuple[str, ...],
         allow_exit_codes: tuple[int, ...],
     ) -> str:
-        env = {**os.environ, "TF_IN_AUTOMATION": "1", "TF_INPUT": "0"}
+        # Shared plugin cache: plan() and apply() run in separate scratch
+        # workdirs, so without this each init re-downloads the AWS provider.
+        plugin_cache = Path(tempfile.gettempdir()) / "cloud-provision-tf-plugin-cache"
+        plugin_cache.mkdir(parents=True, exist_ok=True)
+        env = {
+            **os.environ,
+            "TF_IN_AUTOMATION": "1",
+            "TF_INPUT": "0",
+            "TF_PLUGIN_CACHE_DIR": str(plugin_cache),
+        }
         try:
-            completed = subprocess.run(
+            # nosec B603: argv is built only from internal constants and the
+            # which()-resolved binary; request data goes into main.tf, never argv.
+            completed = subprocess.run(  # nosec B603
                 [binary, *args],
                 cwd=workdir,
                 env=env,
