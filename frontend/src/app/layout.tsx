@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
+import { CookieConsent } from "@/components/public/cookie-consent";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/lib/auth";
 import { siteDescription, siteName, siteUrl, themeColorDark, themeColorLight } from "@/lib/site";
 
@@ -51,7 +53,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>
-        <AuthProvider>{children}</AuthProvider>
+        <TooltipProvider>
+          <AuthProvider>
+            {children}
+            <CookieConsent />
+          </AuthProvider>
+        </TooltipProvider>
       </body>
     </html>
   );

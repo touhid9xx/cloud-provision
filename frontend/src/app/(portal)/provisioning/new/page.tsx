@@ -3,12 +3,13 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, Send } from "lucide-react";
+import { Info, Loader2, Send } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { createProvisioningRequest } from "@/lib/api";
 import { describeApiError } from "@/lib/errors";
 
@@ -16,6 +17,45 @@ const RESOURCE_TYPES = ["vpc", "eks", "msk", "elasticache", "iam", "kms", "s3"];
 
 const controlClasses =
   "flex w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+
+function InfoTip({ label, text }: { label: string; text: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          className="text-muted-foreground hover:text-foreground inline-flex rounded-full"
+        >
+          <Info className="size-3.5" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-56">{text}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function LabeledField({
+  htmlFor,
+  label,
+  tip,
+  children,
+}: {
+  htmlFor: string;
+  label: string;
+  tip: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="grid gap-2">
+      <span className="flex items-center gap-1.5">
+        <Label htmlFor={htmlFor}>{label}</Label>
+        <InfoTip label={`About ${label}`} text={tip} />
+      </span>
+      {children}
+    </div>
+  );
+}
 
 function parseConfig(text: string): Record<string, unknown> {
   const trimmed = text.trim();
@@ -92,24 +132,42 @@ export default function NewProvisioningRequestPage() {
                 {error}
               </p>
             ) : null}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="grid gap-2">
-                <Label htmlFor="resource_type">Resource type</Label>
-                <select
-                  id="resource_type"
-                  className={controlClasses}
-                  value={resourceType}
-                  onChange={(event) => setResourceType(event.target.value)}
-                >
-                  {RESOURCE_TYPES.map((option) => (
-                    <option key={option} value={option}>
+            <fieldset className="grid gap-2">
+              <legend className="flex items-center gap-1.5 text-sm font-medium">
+                Resource type
+                <InfoTip
+                  label="About resource types"
+                  text="Approved modules only. S3, VPC, IAM and KMS execute today against the local emulator; EKS, MSK and ElastiCache land as their modules mature."
+                />
+              </legend>
+              <div className="mt-1 flex flex-wrap gap-2" role="radiogroup" aria-label="Resource type">
+                {RESOURCE_TYPES.map((option) => {
+                  const active = resourceType === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setResourceType(option)}
+                      className={
+                        active
+                          ? "bg-primary text-primary-foreground border-primary rounded-full border px-4 py-1.5 text-sm font-medium shadow-sm"
+                          : "bg-card hover:bg-accent text-muted-foreground hover:text-accent-foreground rounded-full border border-input px-4 py-1.5 text-sm font-medium"
+                      }
+                    >
                       {option}
-                    </option>
-                  ))}
-                </select>
+                    </button>
+                  );
+                })}
               </div>
-              <div className="grid gap-2">
-                <Label htmlFor="region">Region</Label>
+            </fieldset>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <LabeledField
+                htmlFor="region"
+                label="Region"
+                tip="AWS region identifier like us-east-1 or eu-west-2. Against Floci this is recorded as-is; against real AWS it places the resource."
+              >
                 <Input
                   id="region"
                   required
@@ -117,11 +175,12 @@ export default function NewProvisioningRequestPage() {
                   value={region}
                   onChange={(event) => setRegion(event.target.value)}
                 />
-              </div>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="grid gap-2">
-                <Label htmlFor="name">Name</Label>
+              </LabeledField>
+              <LabeledField
+                htmlFor="name"
+                label="Name"
+                tip="3–64 chars: lowercase letters, digits and single hyphens, starting with a letter. This becomes the resource name (e.g. the bucket or VPC name)."
+              >
                 <Input
                   id="name"
                   required
@@ -129,13 +188,14 @@ export default function NewProvisioningRequestPage() {
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                 />
-                <p className="text-muted-foreground text-xs">
-                  3–64 chars: lowercase letters, digits and single hyphens, starting with a
-                  letter.
-                </p>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="cost">Estimated monthly cost ($)</Label>
+              </LabeledField>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <LabeledField
+                htmlFor="cost"
+                label="Estimated monthly cost ($)"
+                tip="Your honest monthly estimate. Requests over the portal's monthly cap are refused before anything is stored."
+              >
                 <Input
                   id="cost"
                   type="number"
@@ -146,10 +206,14 @@ export default function NewProvisioningRequestPage() {
                   value={cost}
                   onChange={(event) => setCost(event.target.value)}
                 />
-              </div>
+              </LabeledField>
+              <div />
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="config">Config (JSON object)</Label>
+            <LabeledField
+              htmlFor="config"
+              label="Config (JSON object)"
+              tip="Module-specific settings as a JSON object — for example a cidr_block for VPC or a bucket name for S3. Empty object uses module defaults."
+            >
               <textarea
                 id="config"
                 className={`${controlClasses} min-h-24 font-mono text-xs`}
@@ -157,7 +221,7 @@ export default function NewProvisioningRequestPage() {
                 value={configText}
                 onChange={(event) => setConfigText(event.target.value)}
               />
-            </div>
+            </LabeledField>
             <div className="flex gap-2">
               <Button type="submit" disabled={submitting}>
                 {submitting ? <Loader2 className="animate-spin" /> : <Send />}
