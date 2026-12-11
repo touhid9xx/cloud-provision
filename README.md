@@ -243,12 +243,16 @@ CI (`.github/workflows/ci.yml`) runs all of the above: Lint (ruff, mypy strict,
 bandit), Test (pip-audit + pytest with coverage), Frontend, Terraform
 (fmt + validate), Helm (lint + dual-mode renders), Docker images, Actionlint.
 
-## Documentation roadmap
+## Documentation
 
-This README is DOC0. Following stages: **DOC1** architecture decision records,
-**DOC2** operations runbooks, **DOC3** guided demo script, **DOC4** portfolio
-write-up, **DOC5** consistency pass (links, API surface, glossary). A
-screenshot-rich end-user guide (PDF) is generated from the running system for
+- [Architecture decision records (ADR 0001–0011)](docs/adr/README.md) — the *why* behind the load-bearing choices.
+- [Operations runbooks](docs/runbooks/README.md) — symptom-driven procedures for pipeline, execution, auth, observability, and secrets.
+- [API reference](docs/api.md) — every route, its auth gate, and cross-cutting behaviour.
+- [Guided demo script](docs/demo.md) — a 20-minute presenter walkthrough, Act 1–7.
+- [Portfolio write-up](docs/portfolio.md) — narrative summary with honest limitations.
+- [Glossary](docs/glossary.md) — project vocabulary (outbox, UoW, signals, guardrails…).
+
+A screenshot-rich end-user guide (PDF) is generated from the running system for
 non-technical readers.
 
 ## License

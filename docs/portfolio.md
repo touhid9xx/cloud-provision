@@ -133,5 +133,6 @@ image builds) · technical writing (ADRs, runbooks, demo script, user guide).
 
 - [README](../README.md) — quick starts, ports, gates.
 - [ADRs](adr/README.md) · [Runbooks](runbooks/README.md) · [Demo script](demo.md)
+- [API reference](api.md) · [Glossary](glossary.md)
 - `infrastructure/terraform/modules/README.md` — module inventory and
   executor-support honesty table.
