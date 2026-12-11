@@ -1,0 +1,238 @@
+# Production-style deployment (DOCKER-D): containerised backend, worker,
+# frontend and nginx, plus the data services they need. One public entry
+# point: nginx on 127.0.0.1:${NGINX_PORT:-8080}. Data services publish no
+# host ports. Secrets and tunables interpolate from the repo-root .env;
+# service hostnames below override the dev-oriented .env values.
+#
+# First run:
+#   docker compose -f docker-compose.prod.yml build
+#   docker compose -f docker-compose.prod.yml run --rm backend alembic -c backend/alembic.ini upgrade head
+#   docker compose -f docker-compose.prod.yml up -d
+# Observability stack (Prometheus/Grafana/Jaeger): add --profile observability
+
+name: cloud-provision-prod
+
+x-backend-env: &backend-env
+  # 0.0.0.0 is container-internal only: the backend publishes no host port,
+  # nginx (same network) is the sole entry point. Dev keeps the 127.0.0.1 default.
+  API_HOST: "0.0.0.0"
+  DATABASE_HOST: postgres
+  DATABASE_PORT: "5432"
+  REDIS_BROKER_URL: redis://redis:6379/1
+  REDIS_RESULTS_URL: redis://redis:6379/1
+  REDIS_CACHE_URL: redis://redis-cache:6379/0
+  KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
+  FLOCI_ENDPOINT: http://floci:4566
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+
+services:
+  postgres:
+    image: postgres:16.16
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:?Set DATABASE_USER in .env}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}
+      POSTGRES_DB: ${DATABASE_NAME:?Set DATABASE_NAME in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4.12-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  redis-cache:
+    image: redis:7.4.12-alpine
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  redpanda:
+    image: redpandadata/redpanda:v26.2.8
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp=1
+      - --memory=1G
+      - --reserve-memory=0M
+      - --node-id=0
+      - --check=false
+      - --kafka-addr=PLAINTEXT://0.0.0.0:29092,OUTSIDE://0.0.0.0:9092
+      - --advertise-kafka-addr=PLAINTEXT://redpanda:29092,OUTSIDE://127.0.0.1:${REDPANDA_PORT:-9092}
+    ports:
+      - "127.0.0.1:${REDPANDA_PORT:-9092}:9092"
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  floci:
+    image: floci/floci:latest
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - floci-data:/app/data
+    environment:
+      FLOCI_DEFAULT_REGION: us-east-1
+      FLOCI_STORAGE_MODE: hybrid
+      FLOCI_SERVICES_UI_BIND_ADDRESS: 127.0.0.1
+    # No healthcheck override: the image ships /usr/local/bin/healthcheck.sh
+    # (and has no wget), matching the dev compose.
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: cloud-provision/backend:prod
+    env_file:
+      - .env
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+
+  backend-worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: cloud-provision/backend:prod
+    command: ["python", "-m", "backend.worker"]
+    # The worker serves no HTTP, so the image HEALTHCHECK does not apply;
+    # container exit (restart: unless-stopped) is its liveness signal.
+    healthcheck:
+      disable: true
+    env_file:
+      - .env
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # Empty = same-origin API calls (the browser hits nginx, nginx
+        # proxies /api to the backend). Build-time value, baked into JS.
+        NEXT_PUBLIC_API_BASE_URL: ""
+    image: cloud-provision/frontend:prod
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.28.0-alpine
+    ports:
+      - "127.0.0.1:${NGINX_PORT:-8080}:80"
+    volumes:
+      - ./infrastructure/nginx/prod.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./infrastructure/nginx/proxy-headers.inc:/etc/nginx/conf.d/proxy-headers.inc:ro
+    depends_on:
+      - backend
+      - frontend
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - prometheus-data:/prometheus
+      - ./infrastructure/observability/prometheus:/etc/prometheus:ro
+      - ./infrastructure/observability/prometheus/prometheus.prod.yml:/etc/prometheus/prometheus.yml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  grafana:
+    profiles: ["observability"]
+    image: grafana/grafana:12.4.17
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./infrastructure/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  jaeger:
+    profiles: ["observability"]
+    image: jaegertracing/all-in-one:1.76.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:${JAEGER_PORT:-16686}:16686"
+      - "127.0.0.1:${JAEGER_OTLP_GRPC_PORT:-4317}:4317"
+      - "127.0.0.1:${JAEGER_OTLP_HTTP_PORT:-4318}:4318"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:14269/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:
+  redpanda-data:
+  floci-data:
+  prometheus-data:
+  grafana-data:

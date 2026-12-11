@@ -1,0 +1,15 @@
+# Backend image context (repo root). Keep local state and secrets out.
+.git
+.venv
+**/__pycache__
+*.py[cod]
+agent.md
+.env
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+backend/tests
+infrastructure/terraform/**/.terraform
+infrastructure/terraform/**/*.tfstate
+infrastructure/terraform/**/*.tfplan

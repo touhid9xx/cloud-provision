@@ -36,6 +36,10 @@ def test_render_wires_provider_and_module() -> None:
     assert 'source = "./module"' in rendered
     assert 'region                      = "us-east-1"' in rendered
     assert 's3  = "http://127.0.0.1:4566"' in rendered
+    # Path-style addressing: with a hostname endpoint (in-container Floci)
+    # the SDK would otherwise build <bucket>.<host> virtual-host URLs that
+    # do not resolve (verified live in the DOCKER-D prod smoke).
+    assert "s3_use_path_style           = true" in rendered
     assert "name   = var.name" in rendered
 
 
