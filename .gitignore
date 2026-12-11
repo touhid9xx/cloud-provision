@@ -51,6 +51,7 @@ data/events/
 
 # --- build artefacts ------------------------------------------------------------------
 artifacts/
+Cloud-Provision-User-Guide.pdf
 
 # --- OS / editor ----------------------------------------------------------------------
 .DS_Store

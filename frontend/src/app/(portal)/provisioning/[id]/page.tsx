@@ -132,7 +132,7 @@ export default function ProvisioningRequestDetailPage() {
                 <Row label="Decision">
                   {request.decided_at && request.decided_by ? (
                     <span>
-                      {request.status === "approved" ? "Approved" : "Rejected"} by{" "}
+                      {request.status === "rejected" ? "Rejected" : "Approved"} by{" "}
                       <span className="font-mono text-xs" title={request.decided_by}>
                         {request.decided_by.slice(0, 8)}…
                       </span>{" "}

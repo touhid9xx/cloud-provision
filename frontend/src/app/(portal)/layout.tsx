@@ -58,10 +58,10 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-svh flex-col">
       <header className="border-b">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-6 px-4 sm:px-6">
-          <Link href="/dashboard" className="flex items-center gap-2 font-semibold">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-6 overflow-x-auto px-4 sm:px-6">
+          <Link href="/dashboard" className="flex shrink-0 items-center gap-2 font-semibold">
             <Cloud className="size-5" />
-            <span className="hidden sm:inline">Cloud Provision Portal</span>
+            <span className="hidden whitespace-nowrap sm:inline">Cloud Provision Portal</span>
             <span className="sm:hidden">Portal</span>
           </Link>
           <nav className="flex items-center gap-1 text-sm">
